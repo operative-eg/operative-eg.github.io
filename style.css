@@ -408,5 +408,22 @@ details.ns-wait summary{cursor:pointer;font-weight:600;color:var(--primary-600)}
 .page-break{height:1px}
 @media print{.page-break{page-break-after:always;break-after:page}}
 
+/* ---------- متابعة الشحن ---------- */
+.pill{display:inline-block;min-width:20px;padding:0 6px;border-radius:99px;background:#fff;color:var(--primary);font-size:12px;font-weight:700;line-height:18px;text-align:center}
+.ship-row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.ship-list .ship-delta{color:var(--text);margin-top:3px}
+.ship-list tr.ship-late td:first-child{box-shadow:inset -3px 0 0 var(--red)}
+.ship-case{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px}
+.ship-acts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.ship-form{display:flex;flex-direction:column;gap:10px;background:var(--gray-50);border:1px solid var(--border);border-radius:8px;padding:12px}
+.ship-tl{max-height:380px;overflow:auto}
+.ship-tl li.ship-ev-fail{background:var(--red-50);border-radius:6px;padding-inline:8px}
+.ship-tl li.ship-ev-act{background:var(--indigo-50);border-radius:6px;padding-inline:8px}
+.ship-out{font-family:inherit;direction:rtl;white-space:pre}
+.ship-db{display:inline-block;width:70%;height:8px;background:var(--gray-50);border-radius:99px;overflow:hidden;vertical-align:middle;margin-inline-end:6px}
+.ship-db i{display:block;height:100%;min-width:1px}
+.ship-db i.f{background:var(--red)} .ship-db i.a{background:var(--indigo)} .ship-db i.d{background:var(--green)}
+@media (max-width:760px){.ship-case{grid-template-columns:1fr}}
+
 /* زرار التصميم جنب زرار اللغة في شاشة الدخول (v15.8) */
 .login-top > span{display:inline-flex;gap:4px;align-items:center}

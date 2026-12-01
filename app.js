@@ -67,6 +67,10 @@ const DICT = {
   'المبيعات': 'Sales', 'قسم المبيعات: عملاؤه المحتملون ومتابعاتهم (أرقام عملائه فقط)': 'Sales: own leads and follow-ups (own numbers only)',
   'مدير مبيعات: عملاء فريقه والتوزيع والتفويض والتارجت والتحويل إلى عميل': 'Sales manager: team leads, assignment, delegation, targets and conversion to client',
   'رفع عملاء محتملين من ملف Excel': 'Import leads from an Excel file',
+  // متابعة الشحن
+  'متابعة الشحن': 'Shipping follow-up',
+  'متابعة الشحن: طابور إفادات شركة الشحن والتواصل مع العملاء وتسجيل المتابعة': 'Shipping follow-up: courier update queue, contacting customers and logging follow-ups',
+  'مدير متابعة الشحن: أداء كل الموظفين ورسائلهم وفك استلام الحالات': 'Shipping follow-up manager: all staff performance and messages, releasing cases',
   // عام
   'ج': 'EGP', '/ طلب': '/ order', 'نعم': 'Yes', 'لا': 'No', 'حفظ': 'Save', 'عرض': 'View', 'رفض': 'Reject', 'رفع': 'Upload',
   'فشل': 'Failed', 'حذف': 'Delete', 'تعديل': 'Edit', 'تطبيق': 'Apply', 'تأكيد': 'Confirm', 'إغلاق': 'Close', 'رجوع': 'Back',
@@ -548,11 +552,13 @@ const PERMS = [
   ['crm_access', 'قسم المبيعات: عملاؤه المحتملون ومتابعاتهم (أرقام عملائه فقط)'],
   ['crm_manager', 'مدير مبيعات: عملاء فريقه والتوزيع والتفويض والتارجت والتحويل إلى عميل'],
   ['crm_import', 'رفع عملاء محتملين من ملف Excel'],
+  ['ship_followup', 'متابعة الشحن: طابور إفادات شركة الشحن والتواصل مع العملاء وتسجيل المتابعة'],
+  ['ship_manager', 'مدير متابعة الشحن: أداء كل الموظفين ورسائلهم وفك استلام الحالات'],
 ];
 // الصلاحية ← ما تحتاجه لتعمل
 const PERM_NEEDS = { orders_edit: ['orders_view'], orders_finance: ['orders_view'], orders_delete: ['orders_view'], qp: ['orders_view'], returns: ['orders_view'],
   dashboard: ['orders_view'], clients_edit: ['clients_view'], settlements_edit: ['settlements_view'], accounting_edit: ['accounting_view'],
-  crm_manager: ['crm_access'], crm_import: ['crm_access'] };
+  crm_manager: ['crm_access'], crm_import: ['crm_access'], ship_manager: ['ship_followup'] };
 // العملاء لا يرون اسم شركة الشحن
 const courierText = t => !t ? '' : S.isAdmin ? t
   : String(t).replace(/qp\s*express|qpxpress|\bqp\b|كيو\s*بي/gi, 'شركة الشحن');
@@ -569,6 +575,7 @@ const ICON = {
   bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8a6 6 0 10-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 01-3.4 0"/></svg>',
   accounting: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M8 6h8M8 10h2M14 10h2M8 14h2M14 14h2M8 18h2M14 18h2"/></svg>',
   crm: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 20h18"/><path d="M6 20v-6M11 20V9M16 20v-9"/><path d="M4 9l5-4 4 3 7-5"/><path d="M16 3h4v4"/></svg>',
+  shipping: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 4h13v12H1z"/><path d="M14 8h4l4 4v4h-8"/><circle cx="5.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/><path d="M5 9l2 2 3-4"/></svg>',
   staff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/><path d="M17 3.5l1.5 1.5L21 2.5"/></svg>',
   returns: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M9 13l-3-3 3-3"/><path d="M6 10h7a3 3 0 010 6h-1"/></svg>',
 };
@@ -649,7 +656,7 @@ async function loadClients() {
 //  الهيكل والتنقل
 // =====================================================================
 const NAV_ADMIN = [['dashboard', 'لوحة التحكم', () => can('dashboard')], ['orders', 'الطلبات', () => can('orders_view')],
-  ['returns', 'المرتجعات', () => can('returns')],
+  ['returns', 'المرتجعات', () => can('returns')], ['shipping', 'متابعة الشحن', () => can('ship_followup')],
   ['clients', 'العملاء', () => can('clients_view') || can('clients_edit') || canCommView()], ['settlements', 'التسويات', () => can('settlements_view')],
   ['accounting', 'الحسابات', () => can('accounting_view') || can('accounting_edit')], ['crm', 'المبيعات', () => can('crm_access')],
   ['staff', 'الموظفين', () => S.isOwner]];
@@ -690,7 +697,7 @@ function route() {
   if (PRES.timer && Date.now() - PRES.lastPing > 5000) ping();
   $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.k === page));
   $('#view').innerHTML = '<div class="empty">جارٍ التحميل...</div>';
-  ({ dashboard: viewDashboard, orders: viewOrders, returns: viewReturns, clients: viewClients, settlements: viewSettlements, accounting: viewAccounting, crm: viewCrm, staff: viewStaff })[page]();
+  ({ dashboard: viewDashboard, orders: viewOrders, returns: viewReturns, clients: viewClients, settlements: viewSettlements, accounting: viewAccounting, crm: viewCrm, shipping: viewShipping, staff: viewStaff })[page]();
 }
 window.addEventListener('hashchange', route);
 const setTitle = t => { $('#pageTitle').textContent = t; document.title = `${tr(t)} — Operative`; };
@@ -1379,6 +1386,7 @@ async function openOrder(o, onDone) {
         ${collHtml}${retHtml}
         <dt>التسوية</dt><dd id="oSettle">${o.settlement_id ? L('تمت التسوية', 'Settled') : 'لم تتم بعد'}</dd></dl></div>
       <div class="span-all" id="oKids"></div>
+      ${A && o.qp_tracking && (can('ship_followup') || can('orders_view')) ? '<div class="span-all" id="oShip"></div>' : ''}
       ${A ? `<div class="section-title span-all">${L('طلبات تعديل الحسابات', 'Account change requests')}
           <button type="button" class="btn sm" id="oReqBtn">${L('+ طلب تعديل في الحسابات', '+ Request an accounts change')}</button></div>
         <div class="span-all" id="oReqs"></div>` : ''}` : ''}
@@ -1397,6 +1405,7 @@ async function openOrder(o, onDone) {
     sb.from('order_events').select('*').eq('order_id', o.id).order('created_at', { ascending: false }).order('id', { ascending: false }).then(({ data }) => {
       const el = $('#oEvents', m.el); if (el) el.innerHTML = renderEvents(data || []);
     });
+    if ($('#oShip', m.el)) loadShip().then(() => window.OperativeShip.orderBlock($('#oShip', m.el), o.id)).catch(() => {});
     if (o.settlement_id) {
       sb.from('settlements').select('*').eq('id', o.settlement_id).maybeSingle().then(({ data: st }) => {
         const el = $('#oSettle', m.el); if (!el || !st) return;
@@ -4339,6 +4348,25 @@ async function viewCrm() {
 }
 async function openCrmLead(id) {
   try { await loadCrm(); await window.OperativeCRM.openLead(id); } catch (e) { fail(e); }
+}
+
+// =====================================================================
+//  متابعة الشحن — الكود في shipping.js ويُحمَّل عند أول فتح للقسم
+// =====================================================================
+let shipReady = null;
+function loadShip() {
+  if (window.OperativeShip) return Promise.resolve();
+  return shipReady || (shipReady = new Promise((res, rej) => {
+    const sc = document.createElement('script'); sc.src = 'shipping.js' + (APP_V ? '?v=' + APP_V : '');
+    const bad = () => { shipReady = null; rej(new Error(L('تعذّر تحميل قسم متابعة الشحن، تحقق من اتصالك بالإنترنت', 'Could not load the shipping follow-up section, check your connection'))); };
+    sc.onload = () => window.OperativeShip ? res() : bad();
+    sc.onerror = bad;
+    document.head.appendChild(sc);
+  }));
+}
+async function viewShipping() {
+  setTitle('متابعة الشحن');
+  try { await loadShip(); await window.OperativeShip.view(); } catch (e) { fail(e); }
 }
 
 // =====================================================================
