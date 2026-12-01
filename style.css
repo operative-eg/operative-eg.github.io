@@ -407,3 +407,6 @@ details.ns-wait summary{cursor:pointer;font-weight:600;color:var(--primary-600)}
 .sign-row > div{flex:1;line-height:2.2}
 .page-break{height:1px}
 @media print{.page-break{page-break-after:always;break-after:page}}
+
+/* زرار التصميم جنب زرار اللغة في شاشة الدخول (v15.8) */
+.login-top > span{display:inline-flex;gap:4px;align-items:center}

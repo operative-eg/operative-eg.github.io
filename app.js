@@ -390,8 +390,21 @@ if (EN) {
 }
 const langButton = () => `<button type="button" class="btn sm ghost lang-btn notr" id="langBtn" title="${EN ? 'التبديل إلى العربية' : 'Switch to English'}">${EN ? 'العربية' : 'English'}</button>`;
 function bindLangButton() {
-  const b = $('#langBtn'); if (!b) return;
-  b.onclick = () => { try { localStorage.setItem('op-lang', EN ? 'ar' : 'en'); } catch (e) { } location.reload(); };
+  const b = $('#langBtn'); if (b) b.onclick = () => { try { localStorage.setItem('op-lang', EN ? 'ar' : 'en'); } catch (e) { } location.reload(); };
+  bindDsButton();
+}
+// التبديل بين الهوية الجديدة (ds-operative.css) والتصميم القديم — بيتحفظ في المتصفح ده بس
+const dsOn = () => document.documentElement.classList.contains('ds-op');
+const dsLabel = () => dsOn() ? L('التصميم القديم', 'Old design') : L('التصميم الجديد', 'New design');
+const dsButton = () => `<button type="button" class="btn sm ghost ds-btn notr" id="dsBtn" title="${L('التبديل بين التصميم الجديد والقديم', 'Switch between the new and old design')}">${dsLabel()}</button>`;
+function bindDsButton() {
+  const b = $('#dsBtn'); if (!b) return;
+  b.onclick = () => {
+    const on = !dsOn();
+    document.documentElement.classList.toggle('ds-op', on);
+    try { localStorage.setItem('op-ds', on ? 'new' : 'old'); } catch (e) { }
+    b.textContent = dsLabel();
+  };
 }
 
 function toast(msg, type = '') {
@@ -572,7 +585,7 @@ function renderSetupNeeded() {
 function renderLogin(msg = '') {
   $('#modals').innerHTML = '';
   $('#root').innerHTML = `<div class="login"><form class="box" id="loginForm">
-    <div class="login-top"><h2>Operative</h2>${langButton()}</div><p>تسجيل الدخول إلى النظام</p>
+    <div class="login-top"><h2>Operative</h2><span>${dsButton()}${langButton()}</span></div><p>تسجيل الدخول إلى النظام</p>
     <div class="grid">
       <label class="f"><span>البريد الإلكتروني</span><input name="email" type="email" required autocomplete="username" dir="ltr"></label>
       <label class="f"><span>كلمة المرور</span><input name="password" type="password" required autocomplete="current-password" dir="ltr"></label>
@@ -653,7 +666,7 @@ function renderShell() {
     </aside>
     <div class="main"><div class="topbar"><div class="tb-title"><h1 id="pageTitle"></h1>
         <span class="tb-tools">${S.isAdmin ? `<button class="btn sm ghost bell" id="bellBtn" title="${L('الإشعارات', 'Notifications')}">${ICON.bell}<span class="bell-n" id="bellN" style="display:none"></span></button>` : ''}
-        <span class="live-dot" id="liveDot"></span>${langButton()}</span></div>
+        <span class="live-dot" id="liveDot"></span>${dsButton()}${langButton()}</span></div>
       <div id="pageActions" style="display:flex;gap:8px;flex-wrap:wrap"></div></div>
     <section class="view" id="view"></section></div></div>`;
   $('#logoutBtn').onclick = logout;

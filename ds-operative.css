@@ -1,0 +1,196 @@
+/* =====================================================================
+   هوية Operative الجديدة (الديزاين سيستم: أسود + أصفر كناري، حواف مربّعة، ظل صلب)
+   ---------------------------------------------------------------------
+   كل القواعد هنا شغالة بس لما <html> عليه الكلاس ds-op.
+   - زرار «التصميم القديم / الجديد» في الهيدر بيشيل/يرجّع الكلاس (لكل متصفح).
+   - عشان ترجع القديم للكل: امسح سطر ds-operative.css من index.html (أو اعمل revert للكوميت).
+   style.css الأصلي ما اتلمسش.
+   ===================================================================== */
+
+html.ds-op{
+  /* توكنز الديزاين سيستم (tokens.json — الثيم الفاتح) */
+  --canvas:#fafaf5; --surface-sunken:#f0efe8; --surface-inverse:#0f0f0f;
+  --line:#e2e0d8; --line-control:#8a8983;
+  --ink:#0f0f0f; --ink-muted:#5c5b57; --ink-inverse:#f5f5f0; --ink-inverse-muted:#a3a29c;
+  --canary:#ffd60a; --canary-strong:#e6bc00; --canary-soft:#fff3b0; --canary-text:#7a5f00; --on-canary:#0f0f0f;
+  --neutral-soft:#ecebe4; --focus:#0f0f0f;
+  --status-delivered:#0b6e79; --status-delivered-soft:#ddf1f3;
+  --status-delayed:#9a4a00; --status-delayed-soft:#fdebd8;
+  --status-failed:#b42318; --status-failed-soft:#fde4e1;
+  --shadow-hard:4px 4px 0 0 #0f0f0f;
+  --shadow-soft:0 1px 2px rgba(15,15,15,.08),0 8px 24px rgba(15,15,15,.06);
+  --font-sans:"Readex Pro","Segoe UI",Tahoma,sans-serif;
+  --font-mono:"IBM Plex Mono","Readex Pro",ui-monospace,Consolas,monospace;
+
+  /* متغيرات style.css القديمة → قيم الهوية الجديدة */
+  --bg:var(--canvas); --surface:#fff; --border:var(--line); --text:var(--ink); --muted:var(--ink-muted);
+  --primary:var(--ink); --primary-600:var(--ink); --primary-50:var(--canary-soft);
+  --green:var(--status-delivered); --green-50:var(--status-delivered-soft);
+  --red:var(--status-failed); --red-50:var(--status-failed-soft);
+  --amber:var(--status-delayed); --amber-50:var(--status-delayed-soft);
+  --orange:#b54708; --orange-50:#fdebd8;
+  --blue:var(--canary-text); --blue-50:var(--canary-soft);
+  --indigo:#4a3aa8; --indigo-50:#ecebf7;
+  --gray-50:var(--neutral-soft);
+  --radius:4px; --shadow:none;
+}
+
+/* اللوجو (assets/Logos) مضمّن كـ data URI */
+html.ds-op{
+  --logo-on-ink:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 632.4 71.2%22%3E%3Cg%3E%3Cpath fill=%22%23f5f5f0%22 d=%22M37.1 0Q54.9 0 64.6 9.1Q74.3 18.2 74.3 35.6L74.3 35.6Q74.3 53 64.6 62.1Q54.9 71.2 37.1 71.2L37.1 71.2Q19.3 71.2 9.7 62.1Q0 53.1 0 35.6L0 35.6Q0 18.1 9.7 9Q19.3 0 37.1 0L37.1 0ZM37.1 16.5Q30 16.5 26.3 20.8Q22.6 25.1 22.6 32.4L22.6 32.4L22.6 38.8Q22.6 46.1 26.3 50.4Q30 54.7 37.1 54.7L37.1 54.7Q44.2 54.7 48 50.4Q51.7 46.1 51.7 38.8L51.7 38.8L51.7 32.4Q51.7 25.1 48 20.8Q44.2 16.5 37.1 16.5L37.1 16.5ZM125.3 1.2Q131.7 1.2 136.7 4.1Q141.7 7.1 144.5 12.2Q147.3 17.4 147.3 23.8L147.3 23.8L147.3 25.1Q147.3 31.5 144.5 36.7Q141.7 41.9 136.7 44.8Q131.7 47.8 125.3 47.8L125.3 47.8L108.8 47.8L108.8 70L86.7 70L86.7 1.2L125.3 1.2ZM108.8 17.5L108.8 31.7L117.9 31.7Q121.4 31.7 123.2 29.9Q124.9 28.1 124.9 25L124.9 25L124.9 24.2Q124.9 21 123.2 19.2Q121.4 17.5 117.9 17.5L117.9 17.5L108.8 17.5ZM159.4 70L159.4 1.2L218.9 1.2L218.9 17.7L181.5 17.7L181.5 27.2L213.5 27.2L213.5 43L181.5 43L181.5 53.5L219.6 53.5L219.6 70L159.4 70ZM297.4 22.3Q297.4 28.6 294 33.7Q290.6 38.8 284.1 41.2L284.1 41.2L299.4 70L274.6 70L262.4 44.9L254.2 44.9L254.2 70L232.1 70L232.1 1.2L274.2 1.2Q281.6 1.2 286.9 4Q292.1 6.9 294.7 11.7Q297.4 16.6 297.4 22.3L297.4 22.3ZM274.9 23.2Q274.9 20.5 273.1 18.7Q271.3 16.9 268.7 16.9L268.7 16.9L254.2 16.9L254.2 29.6L268.7 29.6Q271.3 29.6 273.1 27.7Q274.9 25.9 274.9 23.2L274.9 23.2ZM379.9 70L356.5 70L353.6 60.3L329.5 60.3L326.6 70L304 70L329.1 1.2L354.8 1.2L379.9 70ZM341.4 20.4L334.1 44.9L349 44.9L341.8 20.4L341.4 20.4ZM443.9 18.8L421.4 18.8L421.4 70L399.3 70L399.3 18.8L376.7 18.8L376.7 1.2L443.9 1.2L443.9 18.8ZM477.6 70L455.5 70L455.5 1.2L477.6 1.2L477.6 70ZM572.2 70L572.2 1.2L631.7 1.2L631.7 17.7L594.3 17.7L594.3 27.2L626.3 27.2L626.3 43L594.3 43L594.3 53.5L632.4 53.5L632.4 70L572.2 70ZM488.2 1.2L511.8 1.2L521.19 32.5L499.3 32.5Z%22/%3E%3Cpath fill=%22%23ffd60a%22 d=%22M501.38 38.35L512.6 70L538.2 70L562.5 1.2L539.9 1.2L526 47.2L525.6 47.2L522.95 38.35Z%22/%3E%3C/g%3E%3C/svg%3E");
+  --logo-ink-canary:url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 632.4 71.2%22%3E%3Cpath fill=%22%230f0f0f%22 d=%22M37.1 0Q54.9 0 64.6 9.1Q74.3 18.2 74.3 35.6L74.3 35.6Q74.3 53 64.6 62.1Q54.9 71.2 37.1 71.2L37.1 71.2Q19.3 71.2 9.7 62.1Q0 53.1 0 35.6L0 35.6Q0 18.1 9.7 9Q19.3 0 37.1 0L37.1 0ZM37.1 16.5Q30 16.5 26.3 20.8Q22.6 25.1 22.6 32.4L22.6 32.4L22.6 38.8Q22.6 46.1 26.3 50.4Q30 54.7 37.1 54.7L37.1 54.7Q44.2 54.7 48 50.4Q51.7 46.1 51.7 38.8L51.7 38.8L51.7 32.4Q51.7 25.1 48 20.8Q44.2 16.5 37.1 16.5L37.1 16.5ZM125.3 1.2Q131.7 1.2 136.7 4.1Q141.7 7.1 144.5 12.2Q147.3 17.4 147.3 23.8L147.3 23.8L147.3 25.1Q147.3 31.5 144.5 36.7Q141.7 41.9 136.7 44.8Q131.7 47.8 125.3 47.8L125.3 47.8L108.8 47.8L108.8 70L86.7 70L86.7 1.2L125.3 1.2ZM108.8 17.5L108.8 31.7L117.9 31.7Q121.4 31.7 123.2 29.9Q124.9 28.1 124.9 25L124.9 25L124.9 24.2Q124.9 21 123.2 19.2Q121.4 17.5 117.9 17.5L117.9 17.5L108.8 17.5ZM159.4 70L159.4 1.2L218.9 1.2L218.9 17.7L181.5 17.7L181.5 27.2L213.5 27.2L213.5 43L181.5 43L181.5 53.5L219.6 53.5L219.6 70L159.4 70ZM297.4 22.3Q297.4 28.6 294 33.7Q290.6 38.8 284.1 41.2L284.1 41.2L299.4 70L274.6 70L262.4 44.9L254.2 44.9L254.2 70L232.1 70L232.1 1.2L274.2 1.2Q281.6 1.2 286.9 4Q292.1 6.9 294.7 11.7Q297.4 16.6 297.4 22.3L297.4 22.3ZM274.9 23.2Q274.9 20.5 273.1 18.7Q271.3 16.9 268.7 16.9L268.7 16.9L254.2 16.9L254.2 29.6L268.7 29.6Q271.3 29.6 273.1 27.7Q274.9 25.9 274.9 23.2L274.9 23.2ZM379.9 70L356.5 70L353.6 60.3L329.5 60.3L326.6 70L304 70L329.1 1.2L354.8 1.2L379.9 70ZM341.4 20.4L334.1 44.9L349 44.9L341.8 20.4L341.4 20.4ZM443.9 18.8L421.4 18.8L421.4 70L399.3 70L399.3 18.8L376.7 18.8L376.7 1.2L443.9 1.2L443.9 18.8ZM477.6 70L455.5 70L455.5 1.2L477.6 1.2L477.6 70ZM572.2 70L572.2 1.2L631.7 1.2L631.7 17.7L594.3 17.7L594.3 27.2L626.3 27.2L626.3 43L594.3 43L594.3 53.5L632.4 53.5L632.4 70L572.2 70ZM488.2 1.2L511.8 1.2L521.19 32.5L499.3 32.5Z%22/%3E%3Cpath fill=%22%23ffd60a%22 d=%22M501.38 38.35L512.6 70L538.2 70L562.5 1.2L539.9 1.2L526 47.2L525.6 47.2L522.95 38.35Z%22/%3E%3C/svg%3E");
+}
+html.ds-op body{font-family:var(--font-sans);line-height:1.6;background:var(--canvas);-webkit-font-smoothing:antialiased}
+html.ds-op a{color:var(--ink);text-decoration-color:var(--canary-strong);text-underline-offset:3px}
+html.ds-op :focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+html.ds-op .num, html.ds-op .ltr.num{font-family:var(--font-mono);font-size:.95em}
+html.ds-op .copybox{background:var(--surface-sunken);border:1px dashed var(--line-control);border-radius:2px}
+
+/* ---------- الشريط الجانبي (أسود + خط كناري للنشط) ---------- */
+html.ds-op .sidebar{background:var(--surface-inverse);color:var(--ink-inverse);--focus:var(--canary)}
+html.ds-op .brand{border-bottom-color:rgba(255,255,255,.12)}
+html.ds-op .brand b{display:block;width:150px;height:17px;font-size:0;color:transparent;
+  background:var(--logo-on-ink) no-repeat 0 50%/contain}
+html.ds-op[dir=rtl] .brand b{background-position:100% 50%}
+html.ds-op .brand div{color:var(--ink-inverse-muted);margin-top:8px}
+html.ds-op .nav a{color:var(--ink-inverse-muted);border-radius:0;border-inline-start:3px solid transparent;padding-inline-start:10px}
+html.ds-op .nav a:hover{background:rgba(255,255,255,.06);color:var(--ink-inverse)}
+html.ds-op .nav a.active{background:rgba(255,214,10,.10);color:var(--ink-inverse);border-inline-start-color:var(--canary);font-weight:600}
+html.ds-op .nav a.active svg{color:var(--canary)}
+html.ds-op .userbox{border-top-color:rgba(255,255,255,.12)}
+html.ds-op .userbox .who{color:var(--ink-inverse)}
+html.ds-op .userbox button{border-radius:2px;border-color:rgba(255,255,255,.3);color:var(--ink-inverse-muted)}
+html.ds-op .userbox button:hover{border-color:var(--canary);color:var(--ink-inverse)}
+
+/* ---------- العناوين ---------- */
+html.ds-op .topbar h1{font-size:22px;font-weight:700}
+html.ds-op .section-title{color:var(--ink);font-weight:700;border-bottom:2px solid var(--ink)}
+html.ds-op .dash-sec{color:var(--ink);font-weight:700}
+
+/* ---------- الأزرار ---------- */
+html.ds-op .btn{border:1px solid var(--line-control);background:var(--surface);color:var(--ink);border-radius:2px;font-weight:600;
+  transition:transform 120ms ease,box-shadow 120ms ease,background-color 120ms ease}
+html.ds-op .btn:hover{background:var(--surface);border-color:var(--ink);transform:translate(-2px,-2px);box-shadow:var(--shadow-hard)}
+html.ds-op .btn:active{transform:none;box-shadow:none}
+html.ds-op .btn.primary{background:var(--canary);color:var(--on-canary);border:2px solid var(--on-canary)}
+html.ds-op .btn.primary:hover{background:var(--canary-strong);transform:none;box-shadow:none}
+html.ds-op .btn.primary:active{transform:translateY(1px)}
+html.ds-op .btn.danger{color:var(--status-failed);border-color:var(--status-failed);background:transparent}
+html.ds-op .btn.danger:hover{background:var(--status-failed-soft);transform:none;box-shadow:none}
+html.ds-op .btn.ghost{border-color:transparent;background:none}
+html.ds-op .btn.ghost:hover{background:var(--surface-sunken);transform:none;box-shadow:none;border-color:transparent}
+html.ds-op .btn:disabled{opacity:.45;transform:none;box-shadow:none}
+html.ds-op .rng .btn.active{background:var(--ink);color:var(--ink-inverse);border-color:var(--ink)}
+html.ds-op .live-pill{background:var(--ink);color:var(--ink-inverse);border-radius:2px;box-shadow:var(--shadow-soft)}
+html.ds-op .live-pill:hover{background:#2a2a2a}
+html.ds-op .ds-btn{font-family:var(--font-sans)}
+
+/* ---------- الحقول ---------- */
+html.ds-op input,html.ds-op select,html.ds-op textarea{border:1px solid var(--line-control);border-radius:4px;background:var(--surface)}
+html.ds-op input:focus,html.ds-op select:focus,html.ds-op textarea:focus{border-color:var(--ink);box-shadow:inset 0 0 0 1px var(--ink)}
+html.ds-op input:disabled,html.ds-op select:disabled,html.ds-op textarea:disabled{background:var(--surface-sunken)}
+html.ds-op input[type=checkbox]{accent-color:var(--ink)}
+html.ds-op label.f{color:var(--ink-muted)}
+
+/* ---------- الكروت واللوحات ---------- */
+html.ds-op .card,html.ds-op .panel{border-color:var(--line);border-radius:4px;box-shadow:none}
+html.ds-op .card .val{font-weight:700}
+html.ds-op .card.primary{background:var(--surface-inverse);border-color:var(--surface-inverse)}
+html.ds-op .card.primary .lbl,html.ds-op .card.primary .sub{color:var(--ink-inverse-muted)}
+html.ds-op .card.primary .val{color:var(--canary)}
+html.ds-op a.card.link{transition:transform 120ms ease,box-shadow 120ms ease,border-color 120ms ease}
+html.ds-op a.card.link:hover{border-color:var(--ink);transform:translate(-2px,-2px);box-shadow:var(--shadow-hard)}
+html.ds-op .panel-h{font-weight:700;border-bottom:2px solid var(--ink)}
+
+/* ---------- الجداول ---------- */
+/* Readex Pro أعرض من IBM Plex Sans Arabic: خط الجداول أصغر سنة ومسافات أقل عشان العرض والطول يفضلوا زي القديم */
+html.ds-op table.t{font-size:13px;line-height:1.45}
+html.ds-op .t th,html.ds-op .t td{padding-inline:10px}
+html.ds-op .mlbl{white-space:normal;text-align:center;line-height:1.3;font-size:11px}
+html.ds-op .t th{background:var(--surface-sunken);color:var(--ink-muted);border-bottom:2px solid var(--ink)}
+html.ds-op .t td{border-bottom-color:var(--line)}
+html.ds-op .t tbody tr:hover{background:var(--surface-sunken)}
+html.ds-op .t tr.selected{background:var(--canary-soft)}
+html.ds-op .t tfoot td{background:var(--surface-sunken);border-top:2px solid var(--ink)}
+html.ds-op .t.tree tr.lvl1 td,html.ds-op .t.fin tr.lvl1 td,html.ds-op .t.profit tr.grp td,html.ds-op .act-t tr.grp td{background:var(--surface-sunken)}
+html.ds-op .t.fin tr.lvl1 td{color:var(--ink)}
+html.ds-op .t.fin tr.grand td{background:var(--canary-soft);border-top:2px solid var(--ink)}
+html.ds-op .crm-share,html.ds-op .crm-task{border-bottom-color:var(--line)}
+
+/* ---------- البادجات (حواف مربّعة) ---------- */
+html.ds-op .badge{border-radius:2px;padding:2px 8px}
+html.ds-op .b-gray{background:var(--neutral-soft);color:var(--ink-muted)}
+html.ds-op .b-muted{background:var(--neutral-soft);color:#8a8983}
+html.ds-op .pill{border-radius:2px;color:var(--ink)}
+html.ds-op .chip{border-radius:2px}
+html.ds-op .chip:hover,html.ds-op .olink-q:hover,html.ds-op .kcard:hover{border-color:var(--ink)}
+html.ds-op .olink-q{border-radius:2px}
+
+/* ---------- تنبيهات وشرايط ---------- */
+html.ds-op .alert{border-radius:2px;color:var(--status-delayed)}
+html.ds-op .alert.info{background:var(--canary-soft);color:var(--ink)}
+html.ds-op .alert.ok{color:var(--status-delivered)}
+html.ds-op .bulkbar{background:var(--canary-soft);border-color:var(--canary-strong);border-radius:2px}
+html.ds-op .bulkbar .sep{background:var(--canary-strong)}
+html.ds-op .qp-prog .bar,html.ds-op .crm-prog .bar,html.ds-op .crm-hbar .bar,html.ds-op .ship-db{border-radius:0}
+html.ds-op .qp-prog .bar i{background:var(--ink)}
+html.ds-op .req-item,html.ds-op .msg,html.ds-op .crm-contact,html.ds-op .crm-act,html.ds-op .ship-form,html.ds-op details.ns-wait{border-radius:4px}
+html.ds-op .req-item.unread,html.ds-op .msg.me{background:var(--canary-soft);border-color:var(--canary-strong)}
+html.ds-op .tl-i.act{border-inline-start-color:var(--ink);background:var(--canary-soft)}
+html.ds-op .ev-who{color:var(--ink)}
+html.ds-op .ev-who.bot{color:var(--canary-text);background:var(--canary-soft);border-radius:2px}
+html.ds-op .mbar{background:var(--ink);border-radius:0}
+html.ds-op .mcol{border-radius:0}
+html.ds-op .tabs a.active{color:var(--ink);border-bottom-color:transparent;box-shadow:inset 0 -3px 0 var(--ink);font-weight:700}
+html.ds-op .tabs{border-bottom-color:var(--line)}
+html.ds-op .tabs a{margin-bottom:0}
+html.ds-op details.olinks-row summary,html.ds-op details.ns-wait summary{color:var(--ink)}
+html.ds-op .crm-reveal{border-radius:2px;background:var(--canary-soft);border-color:var(--canary-strong)}
+html.ds-op .kcol,html.ds-op .kcard{border-radius:4px;box-shadow:none}
+html.ds-op .kcol.over{border-color:var(--ink);background:var(--canary-soft)}
+html.ds-op .bell-n{border-radius:2px}
+
+/* ---------- النوافذ ---------- */
+html.ds-op .modal-bg{background:rgba(15,15,15,.55)}
+html.ds-op .modal{background:var(--surface);border-radius:8px;box-shadow:var(--shadow-soft);border:1px solid var(--line)}
+html.ds-op .modal-h{border-bottom:2px solid var(--ink)}
+html.ds-op .modal-h h3{font-weight:700}
+
+/* ---------- الإشعارات المنبثقة ---------- */
+html.ds-op .toast{background:var(--surface-inverse);color:var(--ink-inverse);border-radius:2px;box-shadow:var(--shadow-soft);border-inline-start:4px solid var(--canary)}
+html.ds-op .toast.err{background:var(--status-failed);border-inline-start-color:var(--surface-inverse)}
+html.ds-op .toast.ok{background:var(--status-delivered);border-inline-start-color:var(--surface-inverse)}
+
+/* ---------- شاشة الدخول (أسود + شريط تحذير) ---------- */
+html.ds-op .login{background:var(--surface-inverse);position:relative}
+html.ds-op .login::after{content:"";position:absolute;inset-inline:0;bottom:0;height:24px;
+  background:repeating-linear-gradient(45deg,var(--on-canary) 0 12px,var(--canary) 12px 36px)}
+html.ds-op .login .box{border-radius:4px;box-shadow:6px 6px 0 0 var(--canary);position:relative;z-index:1}
+html.ds-op .login h2{display:block;width:190px;height:22px;font-size:0;color:transparent;
+  background:var(--logo-ink-canary) no-repeat 0 50%/contain}
+html.ds-op[dir=rtl] .login h2{background-position:100% 50%}
+html.ds-op .login p{margin-top:10px}
+html.ds-op .login .btn.primary{height:44px}
+html.ds-op .login-top .lang-btn{color:var(--ink)}
+
+/* ---------- الكشوف المطبوعة: من غير ظلال ولا ألوان خلفية ---------- */
+html.ds-op .stmt-head .logo{color:var(--ink)}
+html.ds-op .stmt-totals div{border-radius:2px}
+@media print{
+  html.ds-op body.printing{background:#fff}
+  html.ds-op .t th{border-bottom:2px solid #0f0f0f}
+}
+
+/* ---------- الموبايل ---------- */
+@media (max-width:860px){
+  html.ds-op .nav{background:var(--surface-inverse);border-top:3px solid var(--canary)}
+  html.ds-op .nav a{border-inline-start:0;border-radius:0;padding:6px 2px;}
+  html.ds-op .nav a.active{background:none;color:var(--canary)}
+  html.ds-op .brand b{width:120px;height:14px}
+  html.ds-op .toast{border-inline-start-width:4px}
+}
+@media (max-width:520px){
+  html.ds-op .modal-bg{background:var(--surface)}
+  html.ds-op .modal,html.ds-op .modal.wide{border:0;border-radius:0}
+  html.ds-op .modal-f{background:var(--surface)}
+}
