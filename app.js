@@ -400,7 +400,7 @@ function bindLangButton() {
 // التبديل بين الهوية الجديدة (ds-operative.css) والتصميم القديم — بيتحفظ في المتصفح ده بس
 const dsOn = () => document.documentElement.classList.contains('ds-op');
 const dsLabel = () => dsOn() ? L('التصميم القديم', 'Old design') : L('التصميم الجديد', 'New design');
-const dsButton = () => `<button type="button" class="btn sm ghost ds-btn notr" id="dsBtn" title="${L('التبديل بين التصميم الجديد والقديم', 'Switch between the new and old design')}">${dsLabel()}</button>`;
+const dsButton = () => ''; // الهوية الجديدة متشالة — كان: () => `<button type="button" class="btn sm ghost ds-btn notr" id="dsBtn" title="${L('التبديل بين التصميم الجديد والقديم', 'Switch between the new and old design')}">${dsLabel()}</button>`;
 function bindDsButton() {
   const b = $('#dsBtn'); if (!b) return;
   b.onclick = () => {
