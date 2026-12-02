@@ -92,6 +92,7 @@ const DICT = {
   'قيد المراجعة لدى شركة الشحن': 'Under review at the courier', 'تم التوصيل': 'Delivered', 'لم يتم التوصيل': 'Not delivered',
   'جارٍ الإرسال لشركة الشحن': 'Sending to the courier', 'قيد المراجعة لدى QP': 'Under review at QP',
   'رقم الطلب': 'Order no.', 'مرجع العميل': 'Client ref', 'هاتف آخر': 'Other phone', 'المنطقة': 'Area', 'القطع': 'Pieces',
+  'الوزن (كجم)': 'Weight (kg)', 'زيادة الوزن': 'Extra weight fee',
   'متاح المعاينة': 'Inspection allowed', 'شركة الشحن': 'the courier', 'الشحن والتحصيل ': 'Shipping & collection',
   'مدفوعة': 'Paid', 'غير مدفوعة': 'Unpaid', 'تمت التسوية': 'Settled', 'لم تتم بعد': 'Not yet', 'غير مسوّاة': 'unsettled',
   // لوحة التحكم
@@ -766,7 +767,7 @@ async function viewDashboard() {
     // الأسعار الفعلية (من الباقة لو العميل عليه باقة، وأسعاره الخاصة بتغلب)
     let P = null;
     const { data: cp, error: cpe } = await sb.rpc('client_prices', { p_client: c.id });
-    if (!cpe && cp) P = { f: cp.fulfillment, r: cp.return, s: cp.shipping, rates: cp.rates || [] };
+    if (!cpe && cp) P = { f: cp.fulfillment, r: cp.return, s: cp.shipping, rates: cp.rates || [], wk: +cp.weight_free_kg || 0, wp: +cp.extra_kg_price || 0 };
     else {   // قبل migration-022
       const { data: rates } = await sb.from('client_shipping_rates').select('*').eq('client_id', c.id).order('governorate');
       P = { f: c.fulfillment_fee, r: c.return_fee, s: c.default_shipping_fee,
@@ -775,7 +776,8 @@ async function viewDashboard() {
     $('#dExtra').innerHTML = `<div class="panel"><div class="panel-h">أسعار الخدمة الخاصة بك</div><div class="panel-b">
       <dl class="kv"><dt>التجهيز والتغليف</dt><dd>${egp(P.f)} / طلب</dd>
       <dt>المرتجع (أساسي)</dt><dd>${egp(P.r)}</dd>
-      <dt>الشحن (أساسي)</dt><dd>${egp(P.s)}</dd></dl>
+      <dt>الشحن (أساسي)</dt><dd>${egp(P.s)}</dd>
+      ${P.wp ? `<dt>${L('الوزن الزيادة', 'Extra weight')}</dt><dd>${egp(P.wp)} ${L(`لكل كيلو بعد ${P.wk} كجم (أي جزء من كيلو = كيلو، على الشحن والمرتجع)`, `per kg above ${P.wk} kg (any part of a kg counts as one, on shipping and return)`)}</dd>` : ''}</dl>
       <p class="hint" style="margin:10px 0 0">الطلب المسلَّم: الصافي = المبلغ المحصّل − (الشحن + التجهيز). الطلب المرتجع: الصافي = المبلغ المحصّل إن وُجد − (المرتجع + التجهيز).</p>
       ${P.rates.length ? `<div class="section-title">الأسعار حسب المحافظة</div>
         <div class="table-wrap"><table class="t"><thead><tr><th>المحافظة</th><th>الشحن</th><th>المرتجع</th></tr></thead><tbody>
@@ -1025,7 +1027,7 @@ async function loadOrders() {
   // الصفحة فضيت (بعد حذف أو تغيير حالة مثلًا)؟ نرجع للصفحة السابقة
   if (!rows.length && OF.page > 0) { OF.page = count ? Math.min(OF.page - 1, Math.floor((count - 1) / PAGE)) : 0; return loadOrders(); }
   const A = S.isAdmin;
-  const SEL = A && (can('qp') || can('orders_edit'));  // عمود التحديد للعمليات الجماعية
+  const SEL = true;  // عمود التحديد: طباعة البوالص للكل (العميل كمان)، والإرسال وتغيير الحالة حسب الصلاحية
   $('#oPanel').innerHTML = `<div class="table-wrap"><table class="t"><thead><tr>
     ${SEL ? '<th class="w1"><input type="checkbox" id="selAll"></th>' : ''}
     <th>رقم</th>${A ? '<th class="hide-sm">العميل</th>' : ''}<th>المستلم</th><th class="hide-sm">المحافظة</th><th>التحصيل</th><th>الحالة</th>
@@ -1060,15 +1062,18 @@ async function loadOrders() {
 
 function renderBulk() {
   const el = $('#bulk'); if (!el) return;
-  if (!S.isAdmin || !selected.size) { el.innerHTML = ''; return; }
+  if (!selected.size) { el.innerHTML = ''; return; }
+  const A = S.isAdmin;
   el.innerHTML = `<div class="bulkbar"><b>تم تحديد ${selected.size} طلب</b>
-    ${can('qp') ? '<button class="btn primary sm" id="bulkQp">إرسال إلى QP</button>' : ''}
-    ${can('orders_edit') ? `<span class="sep"></span>
+    ${A && can('qp') ? '<button class="btn primary sm" id="bulkQp">إرسال إلى QP</button>' : ''}
+    <button class="btn sm" id="bulkWb">${L('طباعة البوالص', 'Print waybills')}</button>
+    ${A && can('orders_edit') ? `<span class="sep"></span>
     <span>تغيير الحالة إلى:</span><select id="bulkStatus">${statusOptions('shipped')}</select>
     <button class="btn sm" id="bulkApply">تطبيق</button>` : ''}
     <button class="btn ghost sm" id="bulkClear">إلغاء التحديد</button></div>`;
   $('#bulkClear').onclick = () => { selected.clear(); loadOrders(); };
   if ($('#bulkQp')) $('#bulkQp').onclick = sendToQp;
+  $('#bulkWb').onclick = e => busy(e.currentTarget, () => printWaybills([...selected]));
   if ($('#bulkApply')) $('#bulkApply').onclick = e => busy(e.currentTarget, async () => {
     const st = $('#bulkStatus').value;
     const ids = [...selected];
@@ -1213,11 +1218,11 @@ async function exportOrders() {
   try { data = await fetchAllRows(() => ordersQuery('*', false)); } catch (e) { return fail(e); }
   const cols = [['order_no', 'رقم الطلب'], ['client', 'العميل'], ['brand', 'البراند'], ['client_ref', 'مرجع العميل'], ['customer_name', 'المستلم'],
     ['customer_phone', 'الهاتف'], ['customer_phone2', 'هاتف آخر'], ['governorate', 'المحافظة'], ['city', 'المنطقة'],
-    ['address', 'العنوان'], ['items', 'المحتوى'], ['pieces', 'القطع'], ['cod_amount', 'التحصيل'], ['allow_open', 'متاح المعاينة'],
+    ['address', 'العنوان'], ['items', 'المحتوى'], ['pieces', 'القطع'], ['weight', 'الوزن (كجم)'], ['cod_amount', 'التحصيل'], ['allow_open', 'متاح المعاينة'],
     ['notes', 'ملاحظات'], ['status', 'الحالة'], ['qp_tracking', 'رقم التتبع'], ['collected_amount', 'المحصّل'],
-    ['shipping_fee', 'الشحن'], ['fulfillment_fee', 'التجهيز'], ['return_fee', 'المرتجع'],
+    ['shipping_fee', 'الشحن'], ['fulfillment_fee', 'التجهيز'], ['return_fee', 'المرتجع'], ['weight_fee', 'زيادة الوزن'],
     ['net_amount', 'الصافي'], ['created_at', 'التاريخ'], ['closed_at', 'تاريخ الإقفال']];
-  const NUM = new Set(['order_no', 'pieces', 'cod_amount', 'collected_amount', 'shipping_fee', 'fulfillment_fee', 'return_fee', 'net_amount']);
+  const NUM = new Set(['order_no', 'pieces', 'weight', 'cod_amount', 'collected_amount', 'shipping_fee', 'fulfillment_fee', 'return_fee', 'weight_fee', 'net_amount']);
   const val = (o, k) => k === 'client' ? clientName(o.client_id) : k === 'status' ? tr(STATUS[o.status]?.label)
     : k === 'allow_open' ? tr(o.allow_open ? 'نعم' : 'لا') : k === 'created_at' || k === 'closed_at' ? dtt(o[k]) : k === 'governorate' ? tr(o.governorate) : o[k];
   const head = cols.map(c => tr(c[1]));
@@ -1250,7 +1255,7 @@ async function exportOrders() {
 const FIELD_LABELS = {
   client_id: ['العميل', 'Client'], client_ref: ['رقم الطلب لدى العميل', 'Client ref'], brand: ['البراند', 'Brand'], customer_name: ['اسم المستلم', 'Recipient'],
   customer_phone: ['الهاتف', 'Phone'], customer_phone2: ['هاتف آخر', 'Other phone'], governorate: ['المحافظة', 'Governorate'],
-  city: ['المنطقة', 'Area'], address: ['العنوان', 'Address'], items: ['المحتوى', 'Contents'], pieces: ['عدد القطع', 'Pieces'],
+  city: ['المنطقة', 'Area'], address: ['العنوان', 'Address'], items: ['المحتوى', 'Contents'], pieces: ['عدد القطع', 'Pieces'], weight: ['الوزن (كجم)', 'Weight (kg)'],
   cod_amount: ['المطلوب تحصيله', 'COD amount'], allow_open: ['المعاينة', 'Inspection'], notes: ['الملاحظات', 'Notes'],
   status: ['الحالة', 'Status'], qp_tracking: ['رقم التتبع', 'Tracking no.'], qp_status: ['حالة الشحنة', 'Shipment status'],
   shipping_fee: ['الشحن', 'Shipping'], fulfillment_fee: ['التجهيز', 'Fulfillment'], return_fee: ['المرتجع', 'Return fee'],
@@ -1357,7 +1362,8 @@ async function openOrder(o, onDone) {
     <label class="f"><span>المنطقة / المدينة</span><input name="city" value="${esc(o.city)}" ${dis}></label>
     <label class="f span-all"><span>العنوان بالتفصيل *</span><input name="address" ${reqC} value="${esc(o.address)}" ${dis}></label>
     <label class="f"><span>المحتوى</span><input name="items" value="${esc(o.items)}" ${dis}></label>
-    <div class="grid g2"><label class="f"><span>عدد القطع</span><input name="pieces" type="number" min="1" value="${esc(o.pieces)}" ${dis}></label>
+    <div class="grid g3"><label class="f"><span>عدد القطع</span><input name="pieces" type="number" min="1" value="${esc(o.pieces)}" ${dis}></label>
+      <label class="f"><span>${L('الوزن (كجم)', 'Weight (kg)')}</span><input name="weight" type="number" min="0" step="0.01" inputmode="decimal" dir="ltr" value="${esc(o.weight ?? '')}" ${dis}></label>
       <label class="f"><span>المطلوب تحصيله *</span><input name="cod_amount" type="number" min="0" step="0.01" required value="${esc(o.cod_amount)}" ${dis}></label></div>
     <label class="f span-all"><span>ملاحظات</span><input name="notes" value="${esc(o.notes)}" ${dis}></label>
     <label class="chk span-all"><input type="checkbox" name="allow_open" ${o.allow_open ? 'checked' : ''} ${dis}> متاح معاينة الشحنة <span class="hint">(أزل العلامة إذا كنت لا تريد أن يفتح المستلم الشحنة قبل الاستلام)</span></label>
@@ -1379,6 +1385,7 @@ async function openOrder(o, onDone) {
       <dl class="kv small"><dt>الحالة</dt><dd>${badge(o.status)}</dd>
         ${o.qp_tracking ? `<dt>رقم التتبع</dt><dd><span class="ltr">${esc(o.qp_tracking)}</span></dd>` : ''}
         ${o.qp_status ? `<dt>عند شركة الشحن</dt><dd>${esc(courierText(o.qp_status))}</dd>` : ''}
+        ${+o.weight ? `<dt>${L('الوزن', 'Weight')}</dt><dd><span class="num">${+o.weight}</span> ${L('كجم', 'kg')}${+o.weight_fee ? ` — ${L('زيادة وزن', 'extra weight')} ${egp(o.weight_fee)} <span class="muted small">${L('(داخلة في الشحن والمرتجع)', '(included in shipping and return)')}</span>` : ''}</dd>` : ''}
         ${o.status === 'returned' ? `<dt>التكلفة (المرتجع + التجهيز)</dt><dd>${egp(+o.return_fee + +o.fulfillment_fee)}</dd>`
           : `<dt>التكلفة (الشحن + التجهيز)</dt><dd>${egp(+o.shipping_fee + +o.fulfillment_fee)}</dd>`}
         ${['delivered', 'returned'].includes(o.status) ? `<dt>المحصّل</dt><dd>${egp(o.collected_amount)}</dd>` : ''}
@@ -1393,6 +1400,7 @@ async function openOrder(o, onDone) {
   </form>`;
   const footer = `${E || F ? `<button class="btn primary" id="oSave">${isNew ? 'إضافة الطلب' : 'حفظ'}</button>` : ''}
     <span class="spacer"></span>
+    ${!isNew && o.qp_tracking ? `<button class="btn" id="oWb">${L('طباعة البوليصة', 'Print waybill')}</button>` : ''}
     ${!isNew && o.status === 'delivered' && (!o.kind || o.kind === 'normal') && (!A || can('orders_edit')) ? `<button class="btn" id="oRetReq">${L('طلب استرجاع / استبدال', 'Return / exchange request')}</button>` : ''}
     ${isRet && !o.return_received_at && can('returns') ? `<button class="btn" id="oRecv">${L('استلام المرتجع', 'Receive return')}</button>` : ''}
     ${!isNew && o.status === 'delivered' && !o.collection_confirmed_at && !o.settlement_id && canConfirm && o.kind !== 'return_pickup' ? `<button class="btn" id="oColl">${L('تأكيد التحصيل', 'Confirm collection')}</button>` : ''}
@@ -1413,7 +1421,7 @@ async function openOrder(o, onDone) {
         $('a', el).onclick = ev => { ev.preventDefault(); openSettlement(st, async () => { if ($('#sPanel')) await viewSettlements(); }); };
         // تسوية مدفوعة: الحالة والحسابات مقفولة (قاعدة البيانات بترفض أي تغيير فيهم)
         if (st.status === 'paid') {
-          $$('[name=status],[name=shipping_fee],[name=fulfillment_fee],[name=return_fee],[name=collected_amount]', m.el).forEach(i => i.disabled = true);
+          $$('[name=status],[name=shipping_fee],[name=fulfillment_fee],[name=return_fee],[name=collected_amount],[name=weight]', m.el).forEach(i => i.disabled = true);
           const t = $('[name=shipping_fee]', m.el)?.closest('.grid.g4');
           if (t && !$('#oPaidLock', m.el)) t.insertAdjacentHTML('beforebegin', `<div class="alert small span-all" id="oPaidLock">${L(`الطلب ده في تسوية مدفوعة (رقم ${st.settlement_no}) — حالته وحساباته مقفولة.`, `This order is in a paid settlement (no. ${st.settlement_no}) — its status and accounts are locked.`)}</div>`);
         }
@@ -1438,6 +1446,7 @@ async function openOrder(o, onDone) {
         const { data: k } = await sb.from('orders').select('*').eq('id', a.dataset.kid).maybeSingle(); if (k) openOrder(k); });
     });
     if ($('#oHo', m.el)) $('#oHo', m.el).onclick = ev => { ev.preventDefault(); openHandover(o.return_handover_id); };
+    if ($('#oWb', m.el)) $('#oWb', m.el).onclick = e => busy(e.currentTarget, () => printWaybills([o.id]));
     if ($('#oRetReq', m.el)) $('#oRetReq', m.el).onclick = () => returnRequestDialog(o, () => { m.close(); after(); });
     if ($('#oRecv', m.el)) $('#oRecv', m.el).onclick = () => receiveDialog([o], () => { m.close(); after(); });
     if ($('#oColl', m.el)) $('#oColl', m.el).onclick = () => confirmCollectionDialog([o.id], () => { m.close(); after(); });
@@ -1461,6 +1470,7 @@ async function openOrder(o, onDone) {
         client_ref: nz(f.client_ref), brand: nz(f.brand), customer_name: f.customer_name, customer_phone: phone,
         customer_phone2: nz(f.customer_phone2.replace(/\s|-/g, '')), governorate: f.governorate, city: nz(f.city),
         address: f.address, items: nz(f.items), pieces: parseInt(f.pieces) || 1, cod_amount: num(f.cod_amount),
+        weight: f.weight === '' || f.weight == null ? null : num(f.weight),
         allow_open: f.allow_open, notes: nz(f.notes),
       });
       if (A && !isNew) Object.assign(rec, { status: f.status, qp_tracking: nz(f.qp_tracking), qp_status: nz(f.qp_status) });
@@ -1799,6 +1809,7 @@ const IMPORT_COLS = [
   { key: 'address', label: 'العنوان', req: true, alias: ['العنوان', 'العنوان بالتفصيل', 'عنوان', 'address', 'full address'] },
   { key: 'items', label: 'المحتوى', alias: ['المحتوى', 'محتوى الشحنة', 'المنتج', 'المنتجات', 'الصنف', 'shipment contents', 'contents', 'items', 'product', 'products', 'description'] },
   { key: 'pieces', label: 'عدد القطع', alias: ['عدد القطع', 'الكمية', 'القطع', 'عدد', 'pieces', 'quantity', 'qty'] },
+  { key: 'weight', label: 'الوزن (كجم)', alias: ['الوزن (كجم)', 'الوزن', 'وزن', 'الوزن بالكيلو', 'كجم', 'كيلو', 'weight', 'weight (kg)', 'kg'] },
   { key: 'cod_amount', label: 'المبلغ المطلوب تحصيله', req: true, alias: ['المبلغ المطلوب تحصيله', 'المطلوب تحصيله', 'المبلغ', 'مبلغ التحصيل', 'التحصيل', 'الاجمالي', 'السعر', 'total amount', 'cod amount', 'amount', 'total', 'price'] },
   { key: 'qp_tracking', label: 'سيريال شركة الشحن', alias: ['سيريال شركة الشحن', 'سيريال الشحن', 'السيريال', 'سيريال', 'رقم التتبع', 'رقم البوليصة', 'البوليصة', 'serial', 'tracking', 'tracking number', 'tracking no', 'awb'] },
   { key: 'brand', label: 'البراند', alias: ['البراند', 'براند', 'اسم البراند', 'الماركه', 'الماركة', 'المتجر', 'brand', 'brand name', 'store', 'shop'] },
@@ -1888,6 +1899,7 @@ function buildImportRows(sheet) {
       address: get(r, 'address').replace(/\s+/g, ' ').replace(/^["'«]+|["'»]+$/g, '').trim(),
       items: get(r, 'items') || null,
       pieces: parseInt(toLatinDigits(get(r, 'pieces'))) || 1,
+      weight: (w => w === null || w < 0 ? null : w)(parseAmount(get(r, 'weight'))),
       cod_amount: parseAmount(get(r, 'cod_amount')),
       qp_tracking: can('orders_edit') ? toLatinDigits(get(r, 'qp_tracking')).replace(/\s+/g, '') || null : null,
       client_ref: get(r, 'client_ref') || null,
@@ -2046,6 +2058,7 @@ function openImport(preset) {
         const chunk = ok.slice(i, i + 100).map(r => ({
           client_id: clientId, customer_name: r.customer_name, customer_phone: r.customer_phone, customer_phone2: r.customer_phone2,
           governorate: r.governorate, city: r.city, address: r.address, items: r.items, pieces: r.pieces,
+          ...(r.weight != null ? { weight: r.weight } : {}),
           cod_amount: r.cod_amount, client_ref: r.client_ref, brand: r.brand || null, notes: r.notes, allow_open: r.allow_open,
           ...(!r.qp_tracking ? {} : r.inv ? { qp_tracking: r.qp_tracking, status: r.inv.status, collected_amount: r.inv.collected,
             closed_at: `${r.inv.date}T12:00:00+02:00`, shipped_at: `${r.inv.date}T12:00:00+02:00` }
@@ -2311,6 +2324,11 @@ async function openClient(c) {
       <label class="f"><span>سعر المرتجع الأساسي</span><input name="return_fee" type="number" step="0.01" min="0" value="${esc(c.return_fee)}"></label>
       <label class="f"><span>سعر الشحن الأساسي</span><input name="default_shipping_fee" type="number" step="0.01" min="0" value="${esc(c.default_shipping_fee)}"></label>
     </div>
+    <div class="grid g3">
+      <label class="f"><span>${L('الوزن المسموح (كجم)', 'Included weight (kg)')}</span><input name="weight_free_kg" type="number" step="0.01" min="0" dir="ltr" value="${esc(c.weight_free_kg ?? 0)}"></label>
+      <label class="f"><span>${L('سعر الكيلو الزيادة', 'Price per extra kg')}</span><input name="extra_kg_price" type="number" step="0.01" min="0" dir="ltr" value="${esc(c.extra_kg_price ?? 0)}"></label>
+      <p class="hint" style="align-self:end">${L('بعد الوزن المسموح، كل كيلو أو جزء منه بيتضاف على الشحن والمرتجع. سعر صفر = مفيش زيادة وزن.', 'Above the included weight, each kg or part of one is added to shipping and return. Price 0 = no weight charge.')}</p>
+    </div>
     <p class="hint">الطلب المسلَّم: التكلفة = الشحن + التجهيز. الطلب المرتجع: التكلفة = المرتجع + التجهيز. الصافي للعميل = المبلغ المحصّل − التكلفة.</p>
     <div class="section-title">أسعار كل محافظة <span class="hint">— الخانة الفارغة تأخذ السعر الأساسي</span></div>
     <div class="table-wrap" style="max-height:46vh;overflow:auto;border:1px solid var(--border);border-radius:8px">
@@ -2355,7 +2373,8 @@ async function openClient(c) {
     const own = n => { const i = $(`[name=${n}]`, m.el); return num(i.dataset.own !== undefined ? i.dataset.own : i.value); };
     const rec = { name: f.name, contact_name: nz(f.contact_name), phone: nz(f.phone), pickup_address: nz(f.pickup_address),
       notes: nz(f.notes), active: f.active, fulfillment_fee: own('fulfillment_fee'),
-      return_fee: own('return_fee'), default_shipping_fee: own('default_shipping_fee') };
+      return_fee: own('return_fee'), default_shipping_fee: own('default_shipping_fee'),
+      weight_free_kg: num(f.weight_free_kg), extra_kg_price: num(f.extra_kg_price) };
     if (pkgSel) rec.package_id = pkgSel.value ? +pkgSel.value : null;
     busy(e.currentTarget, async () => {
       const res = isNew ? await sb.from('clients').insert(rec).select().single()
@@ -2733,7 +2752,7 @@ async function exportSettlementXlsx(s, orders, client) {
     ['رقم الطلب', o => o.order_no], ['رقم الطلب لديكم', o => o.client_ref || ''], ['البراند', o => o.brand || ''],
     ['رقم التتبع', o => o.qp_tracking || ''], ['تاريخ الطلب', o => dt(o.created_at)], ['تاريخ التسليم / الإرجاع', o => dt(o.closed_at)],
     ['اسم المستلم', o => o.customer_name], ['الهاتف', o => o.customer_phone || ''], ['المحافظة', o => o.governorate], ['المنطقة', o => o.city || ''],
-    ['العنوان', o => o.address], ['المحتوى', o => o.items || ''], ['عدد القطع', o => o.pieces], ['الحالة', o => STATUS[o.status]?.label || o.status],
+    ['العنوان', o => o.address], ['المحتوى', o => o.items || ''], ['عدد القطع', o => o.pieces], ['الوزن (كجم)', o => o.weight == null ? '' : n(o.weight)], ['الحالة', o => STATUS[o.status]?.label || o.status],
     ['المطلوب تحصيله', o => n(o.cod_amount)], ['المحصّل', o => n(o.collected_amount)],
     ['رسوم الشحن', o => o.status === 'delivered' ? n(o.shipping_fee) : 0], ['رسوم المرتجع', o => o.status === 'returned' ? n(o.return_fee) : 0],
     ['التجهيز والتغليف', o => n(o.fulfillment_fee)], ['إجمالي التكلفة', o => n(orderCost(o))], ['الصافي', o => n(o.net_amount)], ['ملاحظات', o => o.notes || ''],
@@ -4090,7 +4109,8 @@ const ACT_CATS = [['', 'كل الأنشطة', 'All activity'], ['session', 'ال
 const ACT_FIELDS = { name: ['الاسم', 'Name'], phone: ['الهاتف', 'Phone'], email: ['البريد', 'Email'], contact_name: ['المسؤول', 'Contact'],
   login_email: ['بريد الدخول', 'Login email'], pickup_address: ['عنوان الاستلام', 'Pickup address'], active: ['مفعّل', 'Active'],
   permissions: ['الصلاحيات', 'Permissions'], default_shipping_fee: ['الشحن الأساسي', 'Base shipping'], price: ['سعر الشحن', 'Shipping price'],
-  return_price: ['سعر المرتجع', 'Return price'], package_id: ['الباقة', 'Package'], payment_ref: ['مرجع الدفع', 'Payment ref'],
+  return_price: ['سعر المرتجع', 'Return price'], package_id: ['الباقة', 'Package'],
+  weight_free_kg: ['الوزن المسموح', 'Included weight'], extra_kg_price: ['سعر الكيلو الزيادة', 'Price per extra kg'], payment_ref: ['مرجع الدفع', 'Payment ref'],
   paid_at: ['تاريخ الدفع', 'Paid at'], proof_path: ['صورة التحويل', 'Transfer proof'], paid_account_id: ['حساب الدفع', 'Paid from'],
   received: ['استلام التحويل', 'Transfer received'], received_date: ['تاريخ الاستلام', 'Received on'], received_amount: ['المبلغ المستلم', 'Amount received'],
   amount_per_order: ['المبلغ لكل طلب', 'Per order'], start_date: ['من', 'From'], end_date: ['إلى', 'To'], receiver_name: ['المستلم', 'Receiver'],
@@ -4354,6 +4374,20 @@ async function openCrmLead(id) {
 //  متابعة الشحن — الكود في shipping.js ويُحمَّل عند أول فتح للقسم
 // =====================================================================
 let shipReady = null;
+// طباعة البوالص (web/waybill.js — بيتحمّل أول مرة بس)
+let wbReady = null;
+function loadWaybill() {
+  if (window.OperativeWaybill) return Promise.resolve();
+  return wbReady || (wbReady = new Promise((res, rej) => {
+    const sc = document.createElement('script'); sc.src = 'waybill.js' + (APP_V ? '?v=' + APP_V : '');
+    const bad = () => { wbReady = null; rej(new Error(L('تعذّر تحميل طباعة البوالص، تحقق من اتصالك بالإنترنت', 'Could not load waybill printing, check your connection'))); };
+    sc.onload = () => window.OperativeWaybill ? res() : bad();
+    sc.onerror = bad;
+    document.head.appendChild(sc);
+  }));
+}
+const printWaybills = ids => loadWaybill().then(() => window.OperativeWaybill.print(ids)).catch(fail);
+
 function loadShip() {
   if (window.OperativeShip) return Promise.resolve();
   return shipReady || (shipReady = new Promise((res, rej) => {
