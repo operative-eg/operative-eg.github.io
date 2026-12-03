@@ -77,17 +77,30 @@ const ACTIONS = [
   { k: 'other', l: L('حاجة تانية', 'Something else'), text: L('اكتب الطلب', 'Write the request'), area: true, qp: f => f.text || '' },
 ];
 const actLabel = k => (ACTIONS.find(a => a.k === k) || { l: k }).l;
+// مراجعة رفض/إلغاء: نتأكد من العميل — رفض/لغى فعلاً ولا الإفادة فيك؟
+const isReview = r => r.state === 'needs_action' && ['refused', 'cancelled'].includes(r.last_reason);
+const reviewActions = r => {
+  const ref = r.last_reason === 'refused';
+  return [
+    { k: 'not_cancelled_wants', l: ref ? L('فيك — العميل مرفضش وعايز يستلم', 'Fake — customer did not refuse') : L('فيك — العميل ملغاش وعايز يستلم', 'Fake — customer did not cancel'),
+      primary: true, qp: () => ref ? 'العميل مرفضش وعايز يستلم — ينزل تسليم تاني' : 'العميل ملغاش وعايز يستلم — ينزل تسليم تاني' },
+    { k: 'cancel_confirmed', l: ref ? L('العميل رفض فعلاً (قفل الحالة)', 'Customer really refused (close)') : L('العميل لاغي فعلاً (قفل الحالة)', 'Customer really cancelled (close)'),
+      danger: true, qp: () => '' },
+    ...ACTIONS.filter(a => !['not_cancelled_wants', 'cancel_confirmed'].includes(a.k)),
+  ];
+};
 
 // ---------------- الهيكل ----------------
 const TABS = () => [
   ['queue', L('الطابور', 'Queue'), C.counts.needs_action],
+  ['review', L('مراجعة رفض/إلغاء', 'Refused/cancelled review'), C.counts.review],
   ['chase', L('مع المندوب؟', 'Chase'), C.counts.chase],
   ['waiting', L('مستني QP', 'Waiting on QP'), C.counts.waiting_qp],
   ['closed', L('اتقفلت (7 أيام)', 'Closed (7 days)')],
   ['performance', L('الأداء', 'Performance')],
   ...(C.me.admin ? [['settings', L('الإعدادات', 'Settings')]] : []),
 ];
-const STATE_OF = { queue: 'needs_action', chase: 'chase', waiting: 'waiting_qp', closed: 'closed' };
+const STATE_OF = { queue: 'needs_action', review: 'review', chase: 'chase', waiting: 'waiting_qp', closed: 'closed' };
 
 async function view() {
   OP.setTitle(L('متابعة الشحن', 'Shipping follow-up'));
@@ -119,6 +132,7 @@ async function tabList(state) {
       <select id="lfReason">${opt('', L('كل الأسباب', 'All reasons'), LF.reason)}${reasons.map(k => opt(k, REASON[k][0], LF.reason)).join('')}</select>
       <input id="lfQ" placeholder="${L('سيريال / اسم / رقم الطلب', 'Serial / name / order no.')}" value="${esc(LF.q)}" style="max-width:220px">
       <span class="spacer"></span><span class="muted small">${C.last_fetch ? L('آخر سحب من QP', 'Last QP fetch') + ': ' + dtt(C.last_fetch) : ''}</span></div>
+    ${state === 'review' ? `<div class="alert small">${L('دي أوردرات QP قفلها «لم يتم التسليم» برفض الاستلام أو لاغي. كلّم العميل واتأكد: لو رفض/لغى فعلاً دوس «قفل الحالة»، ولو الإفادة فيك دوس «فيك» والسيستم يكتب لـ QP ينزّل تسليم تاني.', 'QP closed these as undelivered (refused / cancelled). Call the customer: if true, close the case; if fake, press “Fake” and QP gets a re-delivery message.')}</div>` : ''}
     <div class="panel"><div class="table-wrap" id="lfTable"><div class="empty">${L('جارٍ التحميل...', 'Loading...')}</div></div></div>`;
   let rows = [];
   const draw = () => {
@@ -147,7 +161,7 @@ async function tabList(state) {
         <td class="notr">${r.claimed_name ? esc(r.claimed_name) : `<span class="muted">${L('—', '—')}</span>`}</td>
         <td class="w1">${state === 'closed' ? '' : !r.claimed_by ? `<button class="btn sm primary" data-claim="${r.id}">${L('استلام', 'Claim')}</button>`
           : r.mine ? `<button class="btn sm primary" data-claim="${r.id}">${L('تصرّف', 'Act')}</button>` : ''}</td></tr>`).join('')
-      || `<tr><td colspan="8" class="empty">${state === 'needs_action' ? L('مفيش حالات مستنية تصرف 👌', 'Nothing waiting 👌') : L('مفيش حالات', 'No cases')}</td></tr>`}</tbody></table>`;
+      || `<tr><td colspan="8" class="empty">${state === 'needs_action' ? L('مفيش حالات مستنية تصرف 👌', 'Nothing waiting 👌') : state === 'review' ? L('مفيش رفض أو إلغاء مستني مراجعة 👌', 'Nothing to review 👌') : L('مفيش حالات', 'No cases')}</td></tr>`}</tbody></table>`;
     $$('tr[data-id]', B).forEach(tr => tr.onclick = () => openCase(rows.find(r => r.id === +tr.dataset.id), load));
   };
   const load = async () => {
@@ -165,6 +179,7 @@ async function openCase(r, onDone) {
   if (!r) return;
   let contact = r.phone ? { phone: r.phone, phone2: r.phone2, address: r.address } : null;
   const canAct = r.state !== 'closed' && (!r.claimed_by || r.mine || C.me.manager);
+  const review = isReview(r), acts = review ? reviewActions(r) : ACTIONS;
   if (canAct && !r.mine && !r.claimed_by && !C.me.manager) {
     try { contact = await rpc('ship_claim', { p_case: r.id }); r.claimed_by = C.me.uid; r.mine = true; r.claimed_name = C.me.name; }
     catch (e) { return fail(e); }
@@ -185,7 +200,9 @@ async function openCase(r, onDone) {
         <ul class="timeline ship-tl" id="scTl"><li class="muted">...</li></ul>
       </div>
       <div>${canAct ? `<div class="section-title" style="margin-top:0">${L('التصرف', 'Action')}</div>
-        <div class="ship-acts">${ACTIONS.map(a => `<button type="button" class="btn sm ${a.danger ? 'danger' : ''}" data-act="${a.k}">${a.l}</button>`).join('')}</div>
+        ${review ? `<div class="alert small">${r.last_reason === 'refused' ? L('QP كاتب إن العميل رفض الاستلام.', 'QP says the customer refused.') : L('QP كاتب إن العميل لاغي.', 'QP says the customer cancelled.')}
+          ${L('كلّم العميل واتأكد قبل ما المرتجع يرجع.', 'Call the customer to confirm before the return comes back.')}</div>` : ''}
+        <div class="ship-acts">${acts.map((a, i) => `<button type="button" class="btn sm ${a.danger ? 'danger' : ''} ${a.primary ? 'ship-act-main' : ''}" data-act="${i}">${a.l}</button>`).join('')}</div>
         <form id="scForm" class="ship-form" style="display:none">
           <div id="scExtra"></div>
           <label class="f"><span>${L('رسالة QP (هتتنسخ للجروب)', 'QP message (copied to the group)')}</span><textarea name="qp" rows="2"></textarea></label>
@@ -207,7 +224,7 @@ async function openCase(r, onDone) {
     $('[name=qp]', form).value = cur.qp(f);
   };
   $$('[data-act]', m.el).forEach(b => b.onclick = () => {
-    cur = ACTIONS.find(a => a.k === b.dataset.act);
+    cur = acts[+b.dataset.act];
     $$('[data-act]', m.el).forEach(x => x.classList.toggle('primary', x === b));
     $('#scExtra', m.el).innerHTML = (cur.date ? `<label class="f"><span>${L('التاريخ', 'Date')}</span><input type="date" name="date" value="${tomorrow()}" min="${isoDay()}"></label>` : '')
       + (cur.text ? `<label class="f"><span>${cur.text}</span>${cur.area ? '<textarea name="text" rows="2"></textarea>' : '<input name="text">'}</label>` : '')
@@ -231,11 +248,12 @@ async function openCase(r, onDone) {
       try {
         await rpc('ship_action_save', { p_case: r.id, p_kind: cur.k, p_target_date: date, p_text: text || ($('[name=ship]', form)?.value ?? null),
           p_amount: amount ? +amount : null, p_note: $('[name=note]', form).value, p_qp_text: $('[name=qp]', form).value });
-        toast(L('اتسجّل — الرسالة في «نسخ رسائل QP»', 'Saved — message added to “Copy QP messages”'), 'ok');
+        toast($('[name=qp]', form).value.trim() ? L('اتسجّل — الرسالة في «نسخ رسائل QP»', 'Saved — message added to “Copy QP messages”') : L('اتسجّل', 'Saved'), 'ok');
         m.close(); C.at = 0; await boot(true); refreshOutBtn(); onDone && onDone();
       } catch (e) { fail(e); }
     });
-    if (cur.k === 'cancel_confirmed') confirmBox(L('الحالة هتتقفل على إن العميل لاغي فعلاً. متأكد؟', 'The case will close as cancelled. Sure?'), L('قفل الحالة', 'Close case'), true).then(ok => ok && go());
+    if (cur.k === 'cancel_confirmed') confirmBox(r.last_reason === 'refused' ? L('الحالة هتتقفل على إن العميل رفض فعلاً. متأكد؟', 'The case will close as refused. Sure?')
+      : L('الحالة هتتقفل على إن العميل لاغي فعلاً. متأكد؟', 'The case will close as cancelled. Sure?'), L('قفل الحالة', 'Close case'), true).then(ok => ok && go());
     else go();
   };
 }
@@ -339,7 +357,8 @@ async function tabPerformance() {
         ${fcard(L('اتسلم بعد المتابعة', 'Delivered after follow-up'), rate(tDel, tAll), 'green', L(`${tDel} من ${tAll} حالة اتقفلت`, `${tDel} of ${tAll} closed cases`))}
         ${fcard(L('اتسلم من غير متابعة', 'Delivered without follow-up'), rate(uDel, uAll), '', L(`${uDel} من ${uAll} حالة محدش لمسها`, `${uDel} of ${uAll} untouched cases`))}
         ${fcard(L('مفتوحة دلوقتي', 'Open now'), ov.open_now.total, 'primary',
-          `${L('محتاجة تصرف', 'Need action')}: ${ov.open_now.needs_action} · ${L('مع مندوب؟', 'Chase')}: ${ov.open_now.chase} · ${L('مستني QP', 'Waiting')}: ${ov.open_now.waiting_qp}`)}
+          `${L('محتاجة تصرف', 'Need action')}: ${ov.open_now.needs_action} · ${L('مراجعة', 'Review')}: ${ov.open_now.review ?? 0} · ${L('مع مندوب؟', 'Chase')}: ${ov.open_now.chase} · ${L('مستني QP', 'Waiting')}: ${ov.open_now.waiting_qp}`)}
+        ${fcard(L('رفض/إلغاء طلع فيك واتسلم', 'Fake refusal/cancel delivered'), ov.recovered ?? 0, 'green', L('موظف اتصرف وQP سلّمه بعدها', 'Staff acted, then QP delivered'))}
         ${fcard(L('متأخرة عن المهلة', 'Past the deadline'), ov.open_now.late, ov.open_now.late ? 'red' : '', L(`محدش لمسها: ${ov.open_now.untouched}`, `Untouched: ${ov.open_now.untouched}`))}
       </div>
       <div class="section-title">${L('أداء الموظفين', 'Staff performance')}</div>
@@ -349,6 +368,7 @@ async function tabPerformance() {
         <th class="hide-sm">${L('الوسيط', 'Median')}</th><th title="${L('ردود بعد المهلة', 'Replies after the deadline')}">${L('متأخر', 'Late')}</th>
         <th title="${L('تصرفات جه بعدها من QP خلال يومين: نزل تسليمات / خرج مع المندوب / اتسلم', 'Actions followed within 2 days by QP re-dispatching, sending out or delivering')}">${L('QP نفّذ', 'QP acted')}</th>
         <th title="${L('اتسلم وهو آخر واحد اتصرف قبل التسليم', 'Delivered with this person as the last actor')}">${L('اتسلم (محسوب له)', 'Delivered (credited)')}</th>
+        <th title="${L('أوردرات كانت رفض أو لاغي عند QP، واتصرف فيها، وQP سلّمها بعدها', 'Refused/cancelled at QP, acted on, then delivered')}">${L('رفض/إلغاء طلع فيك', 'Fake refusal/cancel')}</th>
         <th title="${L('من الحالات اللي اشتغل عليها واتقفلت: كام اتسلم', 'Of closed cases they worked on: how many delivered')}">${L('نسبة التسليم', 'Delivery rate')}</th>
         <th class="hide-sm">${L('رجع / رفض / اتلغى', 'Returned / refused / cancelled')}</th><th>${L('مستلم دلوقتي', 'Holding now')}</th>
         <th class="hide-sm">${L('فك تلقائي', 'Auto-released')}</th><th class="hide-sm">${L('مش مبعوت', 'Not sent')}</th></tr></thead>
@@ -356,11 +376,11 @@ async function tabPerformance() {
           <td class="num">${hrs(r.avg_response)}</td><td class="num hide-sm">${hrs(r.median_response)}</td>
           <td class="num ${r.late ? 'crm-late' : ''}">${r.late}<span class="small muted"> / ${r.responses}</span></td>
           <td class="num">${r.qp_exec} <span class="small muted">(${rate(r.qp_exec, r.actions)})</span></td>
-          <td class="num"><b>${r.delivered_credited}</b></td>
+          <td class="num"><b>${r.delivered_credited}</b></td><td class="num">${r.recovered ?? 0}</td>
           <td class="num">${rate(r.delivered_worked, r.closed_worked)}<div class="small muted">${r.delivered_worked} / ${r.closed_worked}</div></td>
           <td class="num hide-sm">${r.failed_worked}</td><td class="num">${r.open_claimed}</td>
           <td class="num hide-sm ${r.auto_released ? 'crm-late' : ''}">${r.auto_released}</td><td class="num hide-sm ${r.unsent ? 'crm-late' : ''}">${r.unsent}</td></tr>`).join('')
-          || `<tr><td colspan="13" class="empty">${L('مفيش تصرفات في الفترة دي.', 'No actions in this period.')}</td></tr>`}</tbody></table></div></div>
+          || `<tr><td colspan="14" class="empty">${L('مفيش تصرفات في الفترة دي.', 'No actions in this period.')}</td></tr>`}</tbody></table></div></div>
       <div class="crm-two">
         <div><div class="section-title">${L('أسباب الإفادات', 'Update reasons')}</div>
           <div class="panel"><div class="panel-b">${reasons.map(([k, n]) => `<div class="crm-hbar"><span class="lbl">${REASON[k] ? REASON[k][0] : esc(k)}</span>

@@ -418,6 +418,7 @@ details.ns-wait summary{cursor:pointer;font-weight:600;color:var(--primary-600)}
 .ship-list tr.ship-late td:first-child{box-shadow:inset -3px 0 0 var(--red)}
 .ship-case{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:20px}
 .ship-acts{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+.ship-acts .ship-act-main:not(.primary){color:var(--green);border-color:var(--green);font-weight:600}
 .ship-form{display:flex;flex-direction:column;gap:10px;background:var(--gray-50);border:1px solid var(--border);border-radius:8px;padding:12px}
 .ship-tl{max-height:380px;overflow:auto}
 .ship-tl li.ship-ev-fail{background:var(--red-50);border-radius:6px;padding-inline:8px}

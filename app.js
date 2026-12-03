@@ -1753,7 +1753,7 @@ function crmNotifText(n) {
     default: return L('إشعار من المبيعات', 'Sales notification');
   }
 }
-const SHIP_TAB = { needs_action: 'queue', chase: 'chase', waiting_qp: 'waiting' };   // إشعار متابعة الشحن → التبويب
+const SHIP_TAB = { needs_action: 'queue', review: 'review', chase: 'chase', waiting_qp: 'waiting' };   // إشعار متابعة الشحن → التبويب
 const KIND_AR = s => /^استبدال/.test(s || '') ? 'استبدال' : 'استرجاع';
 function notifText(n) {
   if (n.kind && n.kind.startsWith('crm_')) return crmNotifText(n);
