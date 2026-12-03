@@ -69,6 +69,8 @@ document.documentElement.lang = LANG;
 document.documentElement.dir = EN ? 'ltr' : 'rtl';
 
 const DICT = {
+  // ربط EasyMate (migration-029)
+  'طلبات EasyMate': 'EasyMate orders',
   // المبيعات (CRM)
   'المبيعات': 'Sales', 'قسم المبيعات: عملاؤه المحتملون ومتابعاتهم (أرقام عملائه فقط)': 'Sales: own leads and follow-ups (own numbers only)',
   'مدير مبيعات: عملاء فريقه والتوزيع والتفويض والتارجت والتحويل إلى عميل': 'Sales manager: team leads, assignment, delegation, targets and conversion to client',
@@ -538,7 +540,7 @@ const cfg = window.OPERATIVE_CONFIG || {};
 const configured = cfg.SUPABASE_URL && !/YOUR-PROJECT/.test(cfg.SUPABASE_URL) && cfg.SUPABASE_ANON_KEY && !/YOUR-ANON/.test(cfg.SUPABASE_ANON_KEY);
 const sb = configured ? window.supabase.createClient(cfg.SUPABASE_URL, cfg.SUPABASE_ANON_KEY) : null;
 // isAdmin = واجهة الشركة (مدير النظام أو موظف) — isOwner = مدير النظام فقط
-const S = { user: null, profile: null, isAdmin: false, isOwner: false, isStaff: false, perms: new Set(), staffName: '', clients: [], myClient: null };
+const S = { user: null, profile: null, isAdmin: false, isOwner: false, isStaff: false, perms: new Set(), staffName: '', clients: [], myClient: null, emLinks: [] };
 const can = p => S.isOwner || S.perms.has(p);
 
 // صلاحيات الموظفين
@@ -585,6 +587,7 @@ const ICON = {
   shipping: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 4h13v12H1z"/><path d="M14 8h4l4 4v4h-8"/><circle cx="5.5" cy="18" r="2"/><circle cx="17.5" cy="18" r="2"/><path d="M5 9l2 2 3-4"/></svg>',
   staff: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="7" r="4"/><path d="M4 21c0-4 4-6 8-6s8 2 8 6"/><path d="M17 3.5l1.5 1.5L21 2.5"/></svg>',
   returns: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 8l-9-5-9 5 9 5 9-5z"/><path d="M3 8v8l9 5 9-5V8"/><path d="M9 13l-3-3 3-3"/><path d="M6 10h7a3 3 0 010 6h-1"/></svg>',
+  easymate: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 4h10v10H4z"/><path d="M14 9h3l3 3v6h-8"/><path d="M8 18H3"/><path d="M5 20l-2-2 2-2"/></svg>',
 };
 
 // =====================================================================
@@ -649,6 +652,9 @@ async function start(user, ev) {
     const { data } = await sb.from('clients').select('*').eq('id', p.client_id).single();
     S.myClient = data; S.clients = data ? [data] : [];
   }
+  // ربط EasyMate (migration-029): العميل بيشوف ربطه بس، وقبل الـ migration الجدول مش موجود
+  const { data: em, error: emErr } = await sb.from('em_links').select('client_id');
+  S.emLinks = emErr ? [] : (em || []);
   renderShell(); route();
   startPresence(ev); liveStart();
 }
@@ -666,9 +672,9 @@ const NAV_ADMIN = [['dashboard', 'لوحة التحكم', () => can('dashboard')
   ['returns', 'المرتجعات', () => can('returns')], ['shipping', 'متابعة الشحن', () => can('ship_followup')],
   ['clients', 'العملاء', () => can('clients_view') || can('clients_edit') || canCommView()], ['settlements', 'التسويات', () => can('settlements_view')],
   ['accounting', 'الحسابات', () => can('accounting_view') || can('accounting_edit')], ['crm', 'المبيعات', () => can('crm_access')],
-  ['staff', 'الموظفين', () => S.isOwner]];
-const NAV_CLIENT = [['dashboard', 'لوحة التحكم'], ['orders', 'طلباتي'], ['settlements', 'التسويات']];
-const navItems = () => S.isAdmin ? NAV_ADMIN.filter(n => n[2]()) : NAV_CLIENT;
+  ['easymate', 'طلبات EasyMate', () => can('orders_edit') && S.emLinks.length > 0], ['staff', 'الموظفين', () => S.isOwner]];
+const NAV_CLIENT = [['dashboard', 'لوحة التحكم'], ['orders', 'طلباتي'], ['easymate', 'طلبات EasyMate', () => S.emLinks.length > 0], ['settlements', 'التسويات']];
+const navItems = () => (S.isAdmin ? NAV_ADMIN : NAV_CLIENT).filter(n => !n[2] || n[2]());
 
 function renderShell() {
   const nav = navItems();
@@ -704,7 +710,7 @@ function route() {
   if (PRES.timer && Date.now() - PRES.lastPing > 5000) ping();
   $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.k === page));
   $('#view').innerHTML = '<div class="empty">جارٍ التحميل...</div>';
-  ({ dashboard: viewDashboard, orders: viewOrders, returns: viewReturns, clients: viewClients, settlements: viewSettlements, accounting: viewAccounting, crm: viewCrm, shipping: viewShipping, staff: viewStaff })[page]();
+  ({ dashboard: viewDashboard, orders: viewOrders, returns: viewReturns, clients: viewClients, settlements: viewSettlements, accounting: viewAccounting, crm: viewCrm, shipping: viewShipping, easymate: viewEasymate, staff: viewStaff })[page]();
 }
 window.addEventListener('hashchange', route);
 const setTitle = t => { $('#pageTitle').textContent = t; document.title = `${tr(t)} — Operative`; };
@@ -4379,7 +4385,7 @@ function openStaff(u) {
 const APP_V = (() => { const s = [...document.scripts].find(x => /app\.js/.test(x.src)); return (s && (s.src.match(/[?&]v=([\w.]+)/) || [])[1]) || ''; })();
 window.OP = { sb, S, can, L, EN, $, $$, esc, num, money, egp, dt, dtt, opt, toast, fail, errMsg, formValues, nz, modal, confirmBox, busy,
   setTitle, fcard, pct, periodSelect, isoDay, monthStart, dateInput, hashParam, printHtml, reportHead, loadXLSX, normAr, normPhone,
-  toLatinDigits, matchGov, GOVS, govOptions, DICT, PATTERNS, loadClients, refreshBell, liveOn,
+  toLatinDigits, matchGov, GOVS, govOptions, badge, courierText, DICT, PATTERNS, loadClients, refreshBell, liveOn,
   pageSize, pageSizeSelect, bindPageSize, fetchAllRows };
 let crmReady = null;
 function loadCrm() {
@@ -4431,6 +4437,26 @@ function loadShip() {
 async function viewShipping() {
   setTitle('متابعة الشحن');
   try { await loadShip(); await window.OperativeShip.view(); } catch (e) { fail(e); }
+}
+window.OP.printWaybills = printWaybills;
+
+// =====================================================================
+//  ربط EasyMate (MemoRice) — الكود في em.js ويُحمَّل عند أول فتح للصفحة
+// =====================================================================
+let emReady = null;
+function loadEm() {
+  if (window.OperativeEM) return Promise.resolve();
+  return emReady || (emReady = new Promise((res, rej) => {
+    const sc = document.createElement('script'); sc.src = 'em.js' + (APP_V ? '?v=' + APP_V : '');
+    const bad = () => { emReady = null; rej(new Error(L('تعذّر تحميل صفحة EasyMate، تحقق من اتصالك بالإنترنت', 'Could not load the EasyMate page, check your connection'))); };
+    sc.onload = () => window.OperativeEM ? res() : bad();
+    sc.onerror = bad;
+    document.head.appendChild(sc);
+  }));
+}
+async function viewEasymate() {
+  setTitle('طلبات EasyMate');
+  try { await loadEm(); await window.OperativeEM.view(); } catch (e) { fail(e); }
 }
 
 // =====================================================================
