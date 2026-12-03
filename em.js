@@ -24,6 +24,95 @@ const P = extra => Object.assign(S.isAdmin ? { p_client: E.client } : {}, extra 
 const link = () => E.links.find(l => l.client_id === E.client) || {};
 const clientName = id => (S.clients.find(c => c.id === id) || {}).name || '';
 
+// ---------------- مطابقة المحافظة ----------------
+// قايمة EasyMate هي نفس الـ 27 محافظة بتوعنا، بس الأوردرات اللي جاية من المتاجر ممكن يكون فيها
+// المحافظة بكتابة تانية أو بالإنجليزي أو اسم مدينة. بندوّر بالترتيب: خانة المحافظة ← المدينة ← العنوان.
+const GOV_WORDS = {
+  'القاهرة': ['قاهره', 'cairo', 'new cairo', 'القاهره الجديده', 'التجمع', 'التجمع الخامس', 'التجمع الاول', 'التجمع الثالث', 'مدينه نصر',
+    'مصر الجديده', 'المعادي', 'حلوان', 'شبرا مصر', 'المقطم', 'الشروق', 'مدينه الشروق', '15 مايو', 'عين شمس', 'المرج', 'الزيتون', 'مدينتي',
+    'الرحاب', 'وسط البلد', 'العباسيه', 'الماظه', 'النزهه', 'المطريه', 'حدائق القبه', 'الزمالك', 'جاردن سيتي', 'دار السلام', 'البساتين',
+    'القطاميه', 'العاصمه الاداريه', 'المنيل', 'السيده زينب', 'الزاويه الحمراء', 'الشرابيه', 'روض الفرج', 'عزبه النخل', 'التبين', 'المعصره',
+    'nasr city', 'maadi', 'heliopolis', 'new capital', 'rehab', 'madinaty', 'shorouk', 'tagamoa', 'fifth settlement', 'mokattam', 'zamalek', 'helwan'],
+  'الجيزة': ['جيزه', 'giza', 'guiza', 'اكتوبر', '6 اكتوبر', 'السادس من اكتوبر', 'حدائق اكتوبر', 'الشيخ زايد', 'الهرم', 'فيصل', 'الدقي',
+    'المهندسين', 'العجوزه', 'امبابه', 'بولاق الدكرور', 'الوراق', 'البدرشين', 'العياط', 'اطفيح', 'الحوامديه', 'ابو النمرس', 'كرداسه', 'اوسيم',
+    'الواحات البحريه', 'حدائق الاهرام', 'المنيب', 'ارض اللواء', 'october', '6th of october', '6 october', 'sheikh zayed', 'haram',
+    'faisal', 'dokki', 'mohandessin', 'mohandeseen', 'agouza', 'imbaba'],
+  'الإسكندرية': ['اسكندريه', 'alexandria', 'alex', 'alexandira', 'برج العرب', 'العامريه', 'سموحه', 'ميامي', 'المنتزه', 'العجمي', 'سيدي بشر',
+    'محرم بك', 'العصافره', 'المندره', 'الابراهيميه', 'كليوباترا', 'سيدي جابر', 'الهانوفيل', 'البيطاش', 'المعموره', 'abu qir', 'smouha'],
+  'القليوبية': ['قليوبيه', 'qalyubia', 'qaliubiya', 'qalubia', 'kalyoubia', 'kalioubia', 'el kalioubia', 'qalyoubia', 'بنها', 'شبرا الخيمه', 'قليوب',
+    'العبور', 'مدينه العبور', 'الخانكه', 'القناطر الخيريه', 'طوخ', 'كفر شكر', 'شبين القناطر', 'الخصوص', 'قها', 'banha', 'benha', 'shubra el kheima', 'obour'],
+  'الشرقية': ['شرقيه', 'sharqia', 'sharkia', 'sharqiya', 'الزقازيق', 'العاشر من رمضان', 'بلبيس', 'منيا القمح', 'ابو حماد', 'فاقوس', 'ههيا',
+    'ابو كبير', 'ديرب نجم', 'كفر صقر', 'الصالحيه', 'مشتول السوق', 'zagazig', '10th of ramadan', '10th of ramadan city', 'belbeis'],
+  'الدقهلية': ['دقهليه', 'dakahlia', 'daqahlia', 'dakahleya', 'dakahliya', 'المنصوره', 'ميت غمر', 'طلخا', 'السنبلاوين', 'دكرنس', 'بلقاس', 'اجا',
+    'شربين', 'المنزله', 'منيه النصر', 'تمي الامديد', 'mansoura', 'mit ghamr', 'talkha'],
+  'الغربية': ['غربيه', 'gharbia', 'gharbiya', 'gharbeya', 'طنطا', 'المحله الكبرى', 'المحله', 'كفر الزيات', 'زفتى', 'السنطه', 'سمنود', 'بسيون', 'قطور',
+    'tanta', 'mahalla', 'el mahalla', 'kafr el zayat'],
+  'المنوفية': ['منوفيه', 'monufia', 'menoufia', 'menofia', 'minufiya', 'monufiya', 'شبين الكوم', 'منوف', 'مدينه السادات', 'اشمون', 'قويسنا', 'بركه السبع',
+    'الباجور', 'سرس الليان', 'shibin el kom', 'shebin el kom', 'menouf', 'sadat city', 'quesna'],
+  'البحيرة': ['بحيره', 'beheira', 'behira', 'buhayrah', 'el beheira', 'دمنهور', 'كفر الدوار', 'ادكو', 'ابو حمص', 'ايتاي البارود', 'كوم حماده',
+    'حوش عيسى', 'وادي النطرون', 'ابو المطامير', 'الدلنجات', 'شبراخيت', 'المحموديه', 'damanhour', 'kafr el dawar', 'wadi el natrun'],
+  'كفر الشيخ': ['kafr el sheikh', 'kafr elsheikh', 'kafr alsheikh', 'kafrelsheikh', 'kafr el-sheikh', 'kafr el shaikh', 'دسوق', 'بيلا', 'فوه', 'مطوبس',
+    'سيدي سالم', 'الحامول', 'قلين', 'بلطيم', 'الرياض كفر الشيخ', 'desouk'],
+  'دمياط': ['damietta', 'damiette', 'domyat', 'دمياط الجديده', 'راس البر', 'فارسكور', 'كفر سعد', 'الزرقا', 'new damietta', 'ras el bar'],
+  'بورسعيد': ['بور سعيد', 'port said', 'portsaid', 'port-said', 'بور فؤاد', 'بورفؤاد', 'port fouad'],
+  'الإسماعيلية': ['اسماعيليه', 'ismailia', 'ismailiya', 'ismailiyah', 'فايد', 'القنطره', 'القنطره شرق', 'القنطره غرب', 'التل الكبير', 'ابو صوير', 'fayed'],
+  'السويس': ['suez', 'el suez', 'العين السخنه', 'ain sokhna', 'el sokhna', 'السخنه'],
+  'الفيوم': ['فيوم', 'fayoum', 'faiyum', 'fayum', 'el fayoum', 'طاميه', 'سنورس', 'اطسا', 'ابشواي', 'يوسف الصديق'],
+  'بني سويف': ['beni suef', 'bani suif', 'beni sweif', 'beni-suef', 'bani sweif', 'benisuef', 'الواسطى', 'الفشن', 'اهناسيا', 'سمسطا', 'بني سويف الجديده'],
+  'المنيا': ['منيا', 'minya', 'menya', 'el minya', 'al minya', 'minia', 'ملوي', 'مغاغه', 'بني مزار', 'سمالوط', 'مطاي', 'ابو قرقاص', 'دير مواس', 'العدوه',
+    'المنيا الجديده', 'mallawi', 'samalut'],
+  'أسيوط': ['اسيوط', 'assiut', 'asyut', 'assuit', 'asiut', 'assiout', 'ديروط', 'منفلوط', 'القوصيه', 'ابنوب', 'ابو تيج', 'صدفا', 'الغنايم', 'ساحل سليم',
+    'اسيوط الجديده', 'dayrout', 'manfalut'],
+  'سوهاج': ['sohag', 'suhag', 'sohaj', 'اخميم', 'طهطا', 'جرجا', 'البلينا', 'المراغه', 'طما', 'جهينه', 'ساقلته', 'سوهاج الجديده', 'akhmim', 'girga', 'tahta'],
+  'قنا': ['qena', 'qina', 'kena', 'نجع حمادي', 'قوص', 'دشنا', 'قفط', 'ابو تشت', 'فرشوط', 'نقاده', 'nag hammadi', 'qus'],
+  'الأقصر': ['اقصر', 'luxor', 'el luxor', 'اسنا', 'ارمنت', 'البياضيه', 'الطود', 'esna', 'armant'],
+  'أسوان': ['اسوان', 'aswan', 'aswan city', 'كوم امبو', 'ادفو', 'دراو', 'نصر النوبه', 'ابو سمبل', 'kom ombo', 'edfu'],
+  'البحر الأحمر': ['بحر احمر', 'البحر الاحمر', 'red sea', 'redsea', 'الغردقه', 'hurghada', 'سفاجا', 'safaga', 'القصير', 'quseir', 'مرسى علم', 'marsa alam',
+    'راس غارب', 'ras ghareb', 'الجونه', 'el gouna', 'gouna'],
+  'الوادي الجديد': ['وادي جديد', 'new valley', 'el wadi el gedid', 'الخارجه', 'الداخله', 'الفرافره', 'kharga', 'dakhla', 'farafra'],
+  'مطروح': ['مرسى مطروح', 'مرسي مطروح', 'matrouh', 'matruh', 'marsa matrouh', 'marsa matruh', 'mersa matruh', 'العلمين', 'العلمين الجديده', 'الضبعه',
+    'السلوم', 'سيوه', 'الساحل الشمالي', 'north coast', 'sahel', 'siwa', 'el alamein', 'alamein'],
+  'شمال سيناء': ['north sinai', 'العريش', 'arish', 'el arish', 'الشيخ زويد', 'رفح', 'بئر العبد', 'بير العبد'],
+  'جنوب سيناء': ['south sinai', 'شرم الشيخ', 'شرم', 'sharm', 'sharm el sheikh', 'sharm elsheikh', 'دهب', 'dahab', 'نويبع', 'nuweiba', 'طابا', 'taba',
+    'الطور', 'el tor', 'سانت كاترين', 'راس سدر', 'ras sudr'],
+};
+// كلمة ← كلمات مطبّعة (من غير «ال» في أولها)؛ الكلمات اللي ملهاش معنى في المطابقة بتتشال من خانة المحافظة بس
+const govTok = v => OP.normAr(String(v || '')).replace(/[,،\/\\|+;؛#]/g, ' ').split(' ').filter(Boolean)
+  .map(w => w.length > 3 && /^(ال|وال)/.test(w) ? w.replace(/^(وال|ال)/, '') : w);
+const GOV_STOP = new Set(['محافظه', 'محافظة', 'governorate', 'gov', 'governate', 'مدينه', 'city', 'مركز', 'egypt', 'eg', 'ج', 'م', 'ع']);
+const GOV_EXACT = {}, GOV_SCAN = [];
+Object.entries(GOV_WORDS).forEach(([g, words]) => [g, ...words].forEach(w => {
+  const t = govTok(w); if (!t.length) return;
+  GOV_EXACT[t.join('')] = g;
+  GOV_SCAN.push({ t, g });
+}));
+OP.GOVS.forEach(g => { GOV_EXACT[govTok(g).join('')] = g; });
+GOV_SCAN.sort((a, b) => b.t.length - a.t.length || b.t.join('').length - a.t.join('').length);
+const hasSeq = (words, t) => { for (let i = 0; i + t.length <= words.length; i++) if (t.every((w, j) => words[i + j] === w)) return true; return false; };
+// كل المحافظات اللي اتذكرت في النص (الأطول الأول، والكلمات اللي اتطابقت ما بتتحسبش تاني)
+function govsIn(text) {
+  let words = govTok(text); const found = [];
+  for (const a of GOV_SCAN) {
+    if (!hasSeq(words, a.t)) continue;
+    if (!found.includes(a.g)) found.push(a.g);
+    const s = a.t.join(' '); words = (' ' + words.join(' ') + ' ').replace(' ' + s + ' ', ' | ').trim().split(' ');
+  }
+  return found;
+}
+// ← { gov, from: 'gov' | 'city' | 'address' | null }
+function emGov(gov, city, address) {
+  const k = govTok(gov).filter(w => !GOV_STOP.has(w)).join('');
+  if (k && GOV_EXACT[k]) return { gov: GOV_EXACT[k], from: 'gov' };
+  const m = matchGov(gov || ''); if (m) return { gov: m, from: 'gov' };
+  let first = null;
+  for (const [v, from] of [[gov, 'gov'], [city, 'city'], [address, 'address']]) {
+    const f = govsIn(v);
+    if (f.length === 1) return { gov: f[0], from };
+    if (f.length > 1 && !first) first = { gov: f[0], from };   // زي «أطراف القاهرة والجيزة»: نشوف المدينة والعنوان الأول
+  }
+  return first || { gov: null, from: null };
+}
+
 // ---------------- تحويل أوردر EasyMate لطلب ----------------
 // المحتوى: اسم المنتج × الكمية (والاختيارات زي الاسم المكتوب على حبة الرز واللون)
 function itemsOf(d) {
@@ -45,11 +134,12 @@ function buildRow(r) {
   const deposit = x.payment_status === 'deposit' ? Math.max(+x.deposit_amount || 0, 0) : 0;
   const phone = normPhone(d.phone || x.phone || '');
   const phone2 = normPhone(x.extra_phone || '');
+  const g = emGov(d.government, d.city || x.city, d.address || x.address);
   const o = {
     ext_id: r.ext_id, short: String(r.ext_id).slice(0, 8), created: d.created_at,
     customer_name: String(d.full_name || '').trim(), customer_phone: phone,
     customer_phone2: phone2 && phone2 !== phone ? phone2 : null,
-    govRaw: String(d.government || '').trim(), governorate: matchGov(d.government || ''), city: null,
+    govRaw: String(d.government || '').trim(), governorate: g.gov, govFrom: g.from, city: null,
     address: String(d.address || '').replace(/\s+/g, ' ').trim(),
     items: it.text.slice(0, 500), pieces: it.pieces,
     total, deposit, paid, cod_amount: paid ? 0 : Math.max(total - deposit, 0),
@@ -148,8 +238,9 @@ function renderPull(truncated) {
         <td>${r.order_id ? '' : `<input type="checkbox" class="emSel" data-i="${i}" ${r.sel ? 'checked' : ''} ${r.errors.length ? 'disabled' : ''}>`}</td>
         <td class="small"><span class="ltr num">${esc(r.short)}</span><div class="muted">${esc(dtt(r.created))}</div></td>
         <td>${esc(r.customer_name)}<div class="small"><span class="ltr">${esc(r.customer_phone)}</span>${r.customer_phone2 ? ` · <span class="ltr">${esc(r.customer_phone2)}</span>` : ''}</div></td>
-        <td>${r.order_id || (r.governorate && !r.govFixed) ? esc(r.governorate || r.govRaw)
-          : `<select class="emGov" data-i="${i}" style="min-width:120px">${govOptions(r.governorate)}</select>${r.govRaw ? `<div class="muted small">${L('في EasyMate', 'In EasyMate')}: ${esc(r.govRaw)}</div>` : ''}`}</td>
+        <td>${r.order_id || (r.governorate && r.govFrom === 'gov' && !r.govFixed) ? esc(r.governorate || r.govRaw)
+          : `<select class="emGov" data-i="${i}" style="min-width:120px">${govOptions(r.governorate)}</select>${r.govRaw ? `<div class="muted small">${L('في EasyMate', 'In EasyMate')}: ${esc(r.govRaw)}</div>` : ''}${
+            r.governorate && !r.govFixed && r.govFrom !== 'gov' ? `<div class="muted small">${r.govFrom === 'city' ? L('اتحددت من المدينة', 'Taken from the city') : L('اتحددت من العنوان', 'Taken from the address')}</div>` : ''}`}</td>
         <td class="hide-sm small">${esc(r.address.slice(0, 80))}</td>
         <td class="hide-sm small">${esc(r.items.slice(0, 90))}${r.pieces > 1 ? ` <span class="muted">(${r.pieces})</span>` : ''}${r.notes ? `<div class="muted">${esc(r.notes.slice(0, 80))}</div>` : ''}</td>
         <td class="num">${r.order_id ? money(r.cod_amount) : `<input type="number" class="emCod" data-i="${i}" min="0" step="1" value="${r.cod_amount}" style="width:90px">`}
