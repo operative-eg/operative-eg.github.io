@@ -107,7 +107,7 @@ body.wb-measure #printArea{display:block !important;position:absolute;left:-1000
 .wb-bct{font-family:'IBM Plex Mono',Consolas,'Courier New',monospace;font-size:5mm;font-weight:700;letter-spacing:.6mm;line-height:1.1;margin-top:.6mm}
 .wb-meta{display:grid;grid-template-columns:auto auto 1fr auto;gap:2.5mm;margin:4mm 0 3mm;font-size:3.3mm}
 .wb-meta span{display:block}.wb-meta b{font-weight:600;white-space:nowrap}.wb-meta div:nth-child(3) b{white-space:normal}
-.wb-row{margin-top:2.8mm;word-break:break-word}
+.wb-row{margin-top:.72em;word-break:break-word}
 .wb-notes{white-space:pre-line}
 .wb-total{margin-top:1.5mm;text-align:right;font-weight:700;font-size:4.6mm}
 .wb-a5 .wb{zoom:1.4}
@@ -149,14 +149,97 @@ function printLabels(rows, size, per) {
   printHtml(html, fitLabels);
 }
 // بيانات طويلة (عنوان/ملاحظات): الخط بيصغر لحد ما الكلام يدخل، و Total Amount دايمًا ظاهر تحت
+// المسافة بين السطور بالـ em فبتصغر مع الخط؛ أصغر خط 2.4 مم (≈ 7pt)
+const fitBodies = root => root.querySelectorAll('.wb-body').forEach(b => {
+  for (let fs = 3.9; b.scrollHeight > b.clientHeight + 1 && fs > 2.4; fs -= 0.15) b.style.fontSize = Math.max(fs - 0.15, 2.4).toFixed(2) + 'mm';
+});
 function fitLabels(area) {
   const wasPrinting = document.body.classList.contains('printing');
   document.body.classList.add('printing', 'wb-measure');   // #printArea ظاهر عشان القياس
-  area.querySelectorAll('.wb-body').forEach(b => {
-    for (let fs = 3.9; b.scrollHeight > b.clientHeight + 1 && fs > 2.6; fs -= 0.15) b.style.fontSize = fs.toFixed(2) + 'mm';
-  });
+  fitBodies(area);
   document.body.classList.remove('wb-measure');
   if (!wasPrinting) document.body.classList.remove('printing');
+}
+
+// ---------------- تنزيل PDF (كل بوليصة في صفحة) ----------------
+// البوليصة بتتعمل صورة (نفس اللي بيتطبع بالظبط: SVG فيه الـ HTML → canvas) وتتحط في PDF بـ jsPDF.
+const JSPDF_URL = 'https://cdn.jsdelivr.net/npm/jspdf@2.5.2/dist/jspdf.umd.min.js';
+let jspdfReady = null;
+const loadJsPDF = () => window.jspdf ? Promise.resolve() : jspdfReady || (jspdfReady = new Promise((res, rej) => {
+  const sc = document.createElement('script'); sc.src = JSPDF_URL; sc.onload = () => res();
+  sc.onerror = () => { jspdfReady = null; rej(new Error(L('تعذّر تحميل مكتبة PDF، تحقق من الاتصال بالإنترنت', 'Could not load the PDF library, check your connection'))); };
+  document.head.appendChild(sc);
+}));
+
+// خط IBM Plex Sans Arabic جوه الصورة: الصورة ما بتحمّلش خطوط من برّه، فبنضمّنه (عربي + لاتيني، 400/600/700)
+let fontCss = null;
+async function embeddedFonts() {
+  if (fontCss !== null) return fontCss;
+  try {
+    const link = [...document.querySelectorAll('link[rel=stylesheet]')].find(l => /fonts\.googleapis\.com/.test(l.href));
+    const css = link ? await (await fetch(link.href)).text() : '';
+    const blocks = css.split(/(?=\/\*)/).filter(b => /^\/\*\s*(arabic|latin)\s*\*\//.test(b) && /font-weight:\s*(400|600|700)\b/.test(b));
+    const out = await Promise.all(blocks.map(async b => {
+      const u = (b.match(/url\(([^)]+)\)/) || [])[1]; if (!u) return '';
+      const blob = await (await fetch(u.replace(/['"]/g, ''))).blob();
+      const data = await new Promise((res, rej) => { const fr = new FileReader(); fr.onload = () => res(fr.result); fr.onerror = rej; fr.readAsDataURL(blob); });
+      return b.replace(u, `"${data}"`);
+    }));
+    fontCss = out.join('\n');
+  } catch (e) { fontCss = ''; }   // من غير الخط المضمّن بيتكتب بخط الجهاز
+  return fontCss;
+}
+
+const PX_MM = 10;                            // دقة الصورة: 10 بكسل لكل مم (≈ 254 dpi)
+const MM_PX = 96 / 25.4;                     // مم → بكسل CSS
+const PDF_PAGE = { '10x15': [100, 150, 1], a5: [148, 210, 1.4], a4: [210, 297, 1.9] };   // عرض، طول، تكبير البوليصة
+
+function svgImage(xml, w, h) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => res(img);
+    img.onerror = () => rej(new Error(L('تعذّر تجهيز صورة البوليصة', 'Could not render the waybill image')));
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${w * PX_MM}" height="${h * PX_MM}" viewBox="0 0 ${w * MM_PX} ${h * MM_PX}">` +
+      `<foreignObject x="0" y="0" width="100%" height="100%">${xml}</foreignObject></svg>`);
+  });
+}
+
+async function downloadPdf(rows, size, progress) {
+  await loadJsPDF();
+  const fonts = await embeddedFonts();
+  const css = CSS.replace(/@page\{[^}]*\}/, '') + fonts +
+    '.wb{font-family:"IBM Plex Sans Arabic",system-ui,"Segoe UI",Tahoma,sans-serif;margin:0;page-break-after:auto}';
+  // 1) البوالص في الصفحة (برّه الشاشة) بنفس الـ CSS، والكلام الطويل بيصغر زي الطباعة بالظبط
+  const st = document.createElement('style'); st.textContent = CSS.replace(/@page\{[^}]*\}/, '');
+  const host = document.createElement('div'); host.dir = 'rtl';
+  host.style.cssText = 'position:fixed;left:-10000px;top:0;width:100mm';
+  host.innerHTML = rows.map(labelHtml).join('');
+  document.head.appendChild(st); document.body.appendChild(host);
+  let xmls;
+  try {
+    fitBodies(host);
+    const ser = new XMLSerializer();
+    xmls = [...host.querySelectorAll('.wb')].map(el =>
+      `<div xmlns="http://www.w3.org/1999/xhtml"><style>${css}</style>${ser.serializeToString(el)}</div>`);
+  } finally { host.remove(); st.remove(); }
+  // 2) كل بوليصة → صورة → صفحة في الـ PDF
+  const [pw, ph, zoom] = PDF_PAGE[size] || PDF_PAGE['10x15'];
+  const W = 100, H = 149, iw = W * zoom, ih = H * zoom;
+  const doc = new window.jspdf.jsPDF({ unit: 'mm', format: [pw, ph], orientation: 'portrait', compress: true });
+  const cv = document.createElement('canvas'); cv.width = W * PX_MM; cv.height = H * PX_MM;
+  const ctx = cv.getContext('2d');
+  for (let i = 0; i < xmls.length; i++) {
+    if (progress) progress(i + 1, xmls.length);
+    const img = await svgImage(xmls[i], W, H);
+    ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, cv.width, cv.height);
+    ctx.drawImage(img, 0, 0, cv.width, cv.height);
+    if (i) doc.addPage([pw, ph], 'portrait');
+    doc.addImage(cv.toDataURL('image/jpeg', 0.92), 'JPEG', (pw - iw) / 2, (ph - ih) / 2, iw, ih, undefined, 'FAST');
+  }
+  // اسم الملف: اوبريتيف <تاريخ النهارده> العدد (<عدد البوالص>)
+  const day = new Date().toLocaleDateString('en-CA', { timeZone: 'Africa/Cairo' }).split('-').map(Number).join('-');
+  doc.save(`اوبريتيف ${day} العدد (${xmls.length}).pdf`);
 }
 
 async function fetchRows(ids) {
@@ -193,7 +276,7 @@ async function print(ids) {
           : n === 2 ? L('2 في الورقة (الورقة بالعرض)', '2 per sheet (landscape)') : L('4 في الورقة (كل واحدة 10×15 تقريبًا)', '4 per sheet (≈10×15 each)')}</option>`).join('')}
       </select></label>
       ${approx ? `<p class="hint">${L(`${approx} منهم اتبعتوا لـ QP قبل التحديث ده، فبياناتهم من الطلب نفسه بنفس الشكل اللي بيتبعت لـ QP (لو حد عدّل الطلب بعد الإرسال ممكن تختلف عن بوليصة QP).`, `${approx} of them were sent before this update, so their data comes from the order in the same format sent to QP (it may differ if the order was edited after sending).`)}</p>` : ''}`,
-    footer: `<button class="btn primary" id="wbGo">${L('طباعة', 'Print')}</button>` });
+    footer: `<button class="btn" id="wbPdf">${L('تنزيل PDF', 'Download PDF')}</button><button class="btn primary" id="wbGo">${L('طباعة', 'Print')}</button>` });
   const sizeSel = m.el.querySelector('#wbSize');
   sizeSel.onchange = () => { m.el.querySelector('#wbPerF').style.display = sizeSel.value === 'a4' ? '' : 'none'; };
   m.el.querySelector('#wbGo').onclick = () => {
@@ -203,7 +286,18 @@ async function print(ids) {
     m.close();
     printLabels(rows, size, per);
   };
+  // PDF: كل بوليصة في صفحة بمقاس الورق المختار (في A4 بوليصة واحدة كبيرة في الصفحة)
+  m.el.querySelector('#wbPdf').onclick = async e => {
+    const btn = e.currentTarget, t = btn.innerHTML, size = sizeSel.value;
+    localStorage.setItem('op-wb-size', size);
+    m.el.querySelectorAll('button').forEach(b => b.disabled = true);
+    try {
+      await downloadPdf(rows, size, (i, n) => { btn.textContent = L(`جارٍ التجهيز ${i} من ${n}`, `Preparing ${i} of ${n}`); });
+      m.close();
+    } catch (err) { fail(err); }
+    finally { m.el.querySelectorAll('button').forEach(b => b.disabled = false); btn.innerHTML = t; }
+  };
 }
 
-window.OperativeWaybill = { print, barcodeSvg, c128Modules, labelHtml };
+window.OperativeWaybill = { print, downloadPdf, barcodeSvg, c128Modules, labelHtml };
 })();
