@@ -1746,11 +1746,15 @@ function crmNotifText(n) {
     default: return L('إشعار من المبيعات', 'Sales notification');
   }
 }
+const SHIP_TAB = { needs_action: 'queue', chase: 'chase', waiting_qp: 'waiting' };   // إشعار متابعة الشحن → التبويب
 const KIND_AR = s => /^استبدال/.test(s || '') ? 'استبدال' : 'استرجاع';
 function notifText(n) {
   if (n.kind && n.kind.startsWith('crm_')) return crmNotifText(n);
   const no = n.order_no ? `#${n.order_no}` : '';
   if (n.kind === 'return_request') return L(`طلب ${KIND_AR(n.snippet)} جديد ${no} من ${n.actor_name} — محتاج يتبلّغ لشركة الشحن`, `New return/exchange request ${no} from ${n.actor_name} — report it to the courier`);
+  if (n.kind === 'ship_update') return L(`إفادة جديدة من شركة الشحن على الطلب ${no} — في متابعة الشحن`, `New courier update on order ${no} — in shipping follow-up`);
+  if (n.kind === 'ship_chase') return L(`الطلب ${no} عدّى ميعاد انتظار شركة الشحن — محتاج متابعة («مع مندوب؟»)`, `Order ${no} passed its courier wait time — needs a follow-up`);
+  if (n.kind === 'ship_stale') return L(`الطلب ${no} طوّل مع المندوب من غير جديد — دخل طابور المتابعة`, `Order ${no} has been with the courier too long — added to the follow-up queue`);
   if (n.kind === 'qp_conflict') return L(`الطلب ${no} حالته اتغيّرت عند شركة الشحن وهو داخل تسوية — راجعه`, `Order ${no} changed status at the courier while in a settlement — review it`);
   if (n.kind === 'request') return L(`طلب تعديل حسابات جديد على الطلب ${no} من ${n.actor_name}`, `New accounts change request on order ${no} from ${n.actor_name}`);
   if (n.kind === 'status') {
@@ -1778,7 +1782,7 @@ async function openNotifications() {
           — ${esc(r.created_by_name || '')} <span class="muted small num">${dtt(r.created_at)}</span><div class="small">${esc(r.body.slice(0, 160))}</div></a>`; }).join('')
         || `<p class="muted small">${L('لا توجد طلبات مفتوحة.', 'No open requests.')}</p>`}</div>` : ''}
     <div class="section-title">${L('آخر الإشعارات', 'Latest notifications')}</div>
-    <div class="req-list">${(list || []).map(n => `<a href="#" class="req-item ${n.read_at ? '' : 'unread'}" data-id="${n.request_id || ''}" data-lead="${n.lead_id || ''}" data-crm="${/^crm_/.test(n.kind || '') ? n.kind : ''}" data-order="${['qp_conflict', 'return_request'].includes(n.kind) ? n.order_id || '' : ''}" data-nid="${n.id}">
+    <div class="req-list">${(list || []).map(n => `<a href="#" class="req-item ${n.read_at ? '' : 'unread'}" data-id="${n.request_id || ''}" data-lead="${n.lead_id || ''}" data-crm="${/^crm_/.test(n.kind || '') ? n.kind : ''}" data-order="${['qp_conflict', 'return_request'].includes(n.kind) ? n.order_id || '' : ''}" data-ship="${/^ship_/.test(n.kind || '') ? SHIP_TAB[n.new_status] || 'queue' : ''}" data-q="${esc((n.snippet || '').split(' — ')[0])}" data-nid="${n.id}">
         ${esc(notifText(n))} <span class="muted small num">${dtt(n.created_at)}</span>
         ${n.snippet ? `<div class="small muted">${esc(n.snippet)}</div>` : ''}</a>`).join('')
       || `<p class="muted small">${L('لا توجد إشعارات.', 'No notifications.')}</p>`}</div>`,
@@ -1789,6 +1793,13 @@ async function openNotifications() {
       // إشعار تعارض شركة الشحن: نعلّمه مقروء ونفتح الطلب
       sb.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', +a.dataset.nid).then(() => refreshBell());
       sb.from('orders').select('*').eq('id', a.dataset.order).maybeSingle().then(({ data: o }) => { if (o) { m.close(); openOrder(o); } else toast('الطلب غير موجود', 'err'); });
+    }
+    else if (a.dataset.ship) {
+      // متابعة الشحن: نعلّمه مقروء ونفتح التبويب متفلتر على السيريال
+      sb.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', +a.dataset.nid).then(() => refreshBell());
+      m.close();
+      const h = `#/shipping/${a.dataset.ship}?q=${encodeURIComponent(a.dataset.q)}`;
+      if (location.hash === h) route(); else location.hash = h;
     }
     else if (a.dataset.lead) { m.close(); openCrmLead(a.dataset.lead); }
     else if (a.dataset.crm) { m.close(); location.hash = a.dataset.crm === 'crm_reveal_limit' ? '#/crm/security' : '#/crm/today'; } });

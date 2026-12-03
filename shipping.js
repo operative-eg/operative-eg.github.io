@@ -95,6 +95,9 @@ async function view() {
   const tabs = TABS();
   let tab = (location.hash.match(/^#\/shipping\/(\w+)/) || [])[1] || 'queue';
   if (!tabs.some(t => t[0] === tab)) tab = 'queue';
+  const hq = OP.hashParam && OP.hashParam('q');   // جاي من إشعار: نفلتر على السيريال
+  if (hq) { LF.q = hq; LF.who = ''; LF.reason = ''; LF.link = true; }
+  else if (LF.link) { LF.q = ''; LF.link = false; }   // فلتر الإشعار ما يفضلش لازق في باقي التبويبات
   $('#pageActions').innerHTML = `<button class="btn" id="shOpen">+ ${L('فتح حالة بالسيريال', 'Open by serial')}</button>
     <button class="btn primary" id="shOut">${L('نسخ رسائل QP', 'Copy QP messages')}${C.unsent ? ` <span class="pill">${C.unsent}</span>` : ''}</button>`;
   $('#shOpen').onclick = () => openManual();
