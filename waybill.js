@@ -111,19 +111,42 @@ body.wb-measure #printArea{display:block !important;position:absolute;left:-1000
 .wb-notes{white-space:pre-line}
 .wb-total{margin-top:1.5mm;text-align:right;font-weight:700;font-size:4.6mm}
 .wb-a5 .wb{zoom:1.4}
+.wb-sheet{box-sizing:border-box;display:grid;overflow:hidden;page-break-after:always;break-after:page}
+.wb-sheet:last-child{page-break-after:auto;break-after:auto}
+.wb-cell{box-sizing:border-box;display:flex;align-items:center;justify-content:center;overflow:hidden;min-width:0;min-height:0}
+.wb-cut .wb-cell{outline:.2mm dashed #999;outline-offset:-.1mm}
+.wb-sheet .wb{page-break-after:auto;break-after:auto}
 `;
 
-function printLabels(rows, size) {
-  const a5 = size === 'a5';
+// ورقة A4: كام بوليصة في الورقة → اتجاه الورقة، الشبكة، وتكبير/تصغير البوليصة (100×149 مم) عشان تملا الخانة
+const A4 = {
+  1: { w: 210, h: 297, cols: 1, rows: 1, zoom: 1.9 },
+  2: { w: 297, h: 210, cols: 2, rows: 1, zoom: 1.4 },    // عرضي: كل نص = A5
+  4: { w: 210, h: 297, cols: 2, rows: 2, zoom: 0.99 },   // كل ربع ≈ 10×15
+};
+
+function printLabels(rows, size, per) {
+  const a5 = size === 'a5', a4 = size === 'a4' ? A4[per] || A4[4] : null;
   const st = document.createElement('style');
   st.id = 'wbStyle';
-  st.textContent = CSS.replace('var(--wb-w) var(--wb-h)', a5 ? '148mm 210mm' : '100mm 150mm');
+  st.textContent = CSS.replace('var(--wb-w) var(--wb-h)', a4 ? `${a4.w}mm ${a4.h}mm` : a5 ? '148mm 210mm' : '100mm 150mm');
   document.getElementById('wbStyle')?.remove();
   document.head.appendChild(st);
   const done = () => { window.removeEventListener('afterprint', done); st.remove(); };
   window.addEventListener('afterprint', done);
   setTimeout(done, 60000);
-  printHtml(`<div class="${a5 ? 'wb-a5' : ''}">${rows.map(labelHtml).join('')}</div>`, fitLabels);
+  let html;
+  if (a4) {
+    const n = a4.cols * a4.rows, sheets = [];
+    // نص مليمتر أقل من الورقة عشان ما تطلعش صفحة فاضية بعد كل ورقة
+    const sheetCss = `width:${a4.w}mm;height:${a4.h - 0.5}mm;grid-template-columns:repeat(${a4.cols},1fr);grid-template-rows:repeat(${a4.rows},1fr)`;
+    for (let i = 0; i < rows.length; i += n) {
+      sheets.push(`<div class="wb-sheet" style="${sheetCss}">${rows.slice(i, i + n)
+        .map(r => `<div class="wb-cell"><div style="zoom:${a4.zoom}">${labelHtml(r)}</div></div>`).join('')}</div>`);
+    }
+    html = `<div class="${n > 1 ? 'wb-cut' : ''}">${sheets.join('')}</div>`;
+  } else html = `<div class="${a5 ? 'wb-a5' : ''}">${rows.map(labelHtml).join('')}</div>`;
+  printHtml(html, fitLabels);
 }
 // بيانات طويلة (عنوان/ملاحظات): الخط بيصغر لحد ما الكلام يدخل، و Total Amount دايمًا ظاهر تحت
 function fitLabels(area) {
@@ -157,19 +180,28 @@ async function print(ids) {
   const skip = ids.length - rows.length;
   if (!rows.length) return toast(L('مفيش طلب ليه رقم تتبع من QP — البوليصة بتطلع بعد الإرسال لشركة الشحن', 'No order has a QP tracking number — the waybill is available after sending to the courier'), 'err');
   const last = localStorage.getItem('op-wb-size') || '10x15';
+  const lastPer = +localStorage.getItem('op-wb-per') || 4;
   const approx = rows.filter(r => !r.exact).length;
   const m = modal({ title: L('طباعة البوالص', 'Print waybills'),
     body: `<p>${L(`هتتطبع <b>${rows.length}</b> بوليصة`, `<b>${rows.length}</b> waybill(s) will be printed`)}${skip ? `<br><span class="muted small">${L(`واتخطّى ${skip} طلب لسه ملوش رقم تتبع`, `${skip} order(s) without a tracking number skipped`)}</span>` : ''}</p>
       <label class="f"><span>${L('المقاس', 'Size')}</span><select id="wbSize">
         <option value="10x15" ${last === '10x15' ? 'selected' : ''}>${L('ستيكر حراري 10×15 سم', 'Thermal sticker 10×15 cm')}</option>
-        <option value="a5" ${last === 'a5' ? 'selected' : ''}>A5</option></select></label>
+        <option value="a5" ${last === 'a5' ? 'selected' : ''}>A5</option>
+        <option value="a4" ${last === 'a4' ? 'selected' : ''}>${L('ورق A4', 'A4 paper')}</option></select></label>
+      <label class="f" id="wbPerF"${last === 'a4' ? '' : ' style="display:none"'}><span>${L('عدد البوالص في الورقة', 'Waybills per sheet')}</span><select id="wbPer">
+        ${[1, 2, 4].map(n => `<option value="${n}" ${n === lastPer ? 'selected' : ''}>${n === 1 ? L('بوليصة واحدة (كبيرة)', '1 (large)')
+          : n === 2 ? L('2 في الورقة (الورقة بالعرض)', '2 per sheet (landscape)') : L('4 في الورقة (كل واحدة 10×15 تقريبًا)', '4 per sheet (≈10×15 each)')}</option>`).join('')}
+      </select></label>
       ${approx ? `<p class="hint">${L(`${approx} منهم اتبعتوا لـ QP قبل التحديث ده، فبياناتهم من الطلب نفسه بنفس الشكل اللي بيتبعت لـ QP (لو حد عدّل الطلب بعد الإرسال ممكن تختلف عن بوليصة QP).`, `${approx} of them were sent before this update, so their data comes from the order in the same format sent to QP (it may differ if the order was edited after sending).`)}</p>` : ''}`,
     footer: `<button class="btn primary" id="wbGo">${L('طباعة', 'Print')}</button>` });
+  const sizeSel = m.el.querySelector('#wbSize');
+  sizeSel.onchange = () => { m.el.querySelector('#wbPerF').style.display = sizeSel.value === 'a4' ? '' : 'none'; };
   m.el.querySelector('#wbGo').onclick = () => {
-    const size = m.el.querySelector('#wbSize').value;
+    const size = sizeSel.value, per = +m.el.querySelector('#wbPer').value;
     localStorage.setItem('op-wb-size', size);
+    localStorage.setItem('op-wb-per', per);
     m.close();
-    printLabels(rows, size);
+    printLabels(rows, size, per);
   };
 }
 
