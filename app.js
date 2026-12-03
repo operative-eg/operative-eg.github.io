@@ -51,6 +51,12 @@ const statusOptions = (sel, withAll) => (withAll ? opt('', 'كل الحالات'
   Object.entries(STATUS).map(([k, v]) => opt(k, v.label, sel)).join('');
 const govOptions = sel => opt('', '— اختر —', sel) + GOVS.map(g => opt(g, g, sel)).join('');
 const orderNo = o => `#${o.order_no}`;
+// عدد الصفوف في الصفحة للجداول المقسّمة صفحات (50/100/150/200/الكل) — الاختيار بيتحفظ لكل جدول
+const PAGE_SIZES = [50, 100, 150, 200, 0];   // 0 = الكل
+const pageSize = key => { const v = localStorage.getItem('op-ps-' + key); return v !== null && PAGE_SIZES.includes(+v) ? +v : PAGE; };
+const pageSizeSelect = (id, size) => `<label class="pg-size"><span>${L('عرض', 'Show')}</span><select id="${id}">${PAGE_SIZES.map(n => opt(n, n || L('الكل', 'All'), size)).join('')}</select></label>`;
+const bindPageSize = (id, key, onChange) => { const el = document.getElementById(id);
+  if (el) el.onchange = () => { localStorage.setItem('op-ps-' + key, el.value); onChange(+el.value); }; };
 
 // =====================================================================
 //  اللغة: عربي / English
@@ -1016,8 +1022,12 @@ async function viewOrders() {
 }
 
 async function loadOrders() {
-  const from = OF.page * PAGE;
-  const { data, count, error } = await ordersQuery().range(from, from + PAGE - 1);
+  const size = pageSize('orders');
+  if (!size) OF.page = 0;
+  const from = OF.page * size;
+  let data, count, error;
+  if (size) ({ data, count, error } = await ordersQuery().range(from, from + size - 1));
+  else { try { data = await fetchAllRows(() => ordersQuery('*', false)); count = data.length; } catch (e) { error = e; } }
   if (error) {
     // الصفحة المطلوبة بعد آخر صف (بعد حذف مثلًا): نرجع لأول صفحة بدل رسالة خطأ
     if (OF.page > 0 && (error.code === 'PGRST103' || /range/i.test(error.message || ''))) { OF.page = 0; return loadOrders(); }
@@ -1025,7 +1035,7 @@ async function loadOrders() {
   }
   const rows = data || [];
   // الصفحة فضيت (بعد حذف أو تغيير حالة مثلًا)؟ نرجع للصفحة السابقة
-  if (!rows.length && OF.page > 0) { OF.page = count ? Math.min(OF.page - 1, Math.floor((count - 1) / PAGE)) : 0; return loadOrders(); }
+  if (!rows.length && OF.page > 0) { OF.page = count ? Math.min(OF.page - 1, Math.floor((count - 1) / size)) : 0; return loadOrders(); }
   const A = S.isAdmin;
   const SEL = true;  // عمود التحديد: طباعة البوالص للكل (العميل كمان)، والإرسال وتغيير الحالة حسب الصلاحية
   $('#oPanel').innerHTML = `<div class="table-wrap"><table class="t"><thead><tr>
@@ -1043,10 +1053,12 @@ async function loadOrders() {
       || `<tr><td colspan="9" class="empty">لا توجد طلبات${OF.q || OF.status || OF.client || OF.from || OF.to ? ' مطابقة للبحث' : ' بعد'}</td></tr>`}
     </tbody></table></div>
     <div class="pager"><span>${count ? `${from + 1}–${from + rows.length} من ${count}` : ''}</span>
-      <span><button class="btn sm" id="pgPrev" ${OF.page === 0 ? 'disabled' : ''}>السابق</button>
-      <button class="btn sm" id="pgNext" ${from + rows.length >= (count || 0) ? 'disabled' : ''}>التالي</button></span></div>`;
-  $('#pgPrev').onclick = () => { OF.page--; loadOrders(); };
-  $('#pgNext').onclick = () => { OF.page++; loadOrders(); };
+      <span class="pg-ctl">${count > PAGE ? pageSizeSelect('pgSize', size) : ''}
+      ${size ? `<button class="btn sm" id="pgPrev" ${OF.page === 0 ? 'disabled' : ''}>السابق</button>
+      <button class="btn sm" id="pgNext" ${from + rows.length >= (count || 0) ? 'disabled' : ''}>التالي</button>` : ''}</span></div>`;
+  if ($('#pgPrev')) $('#pgPrev').onclick = () => { OF.page--; loadOrders(); };
+  if ($('#pgNext')) $('#pgNext').onclick = () => { OF.page++; loadOrders(); };
+  bindPageSize('pgSize', 'orders', () => { OF.page = 0; loadOrders(); });
   $$('#oPanel tbody tr[data-id]').forEach(tr => {
     tr.onclick = e => {
       if (e.target.closest('.sel')) return;
@@ -4350,7 +4362,8 @@ function openStaff(u) {
 const APP_V = (() => { const s = [...document.scripts].find(x => /app\.js/.test(x.src)); return (s && (s.src.match(/[?&]v=([\w.]+)/) || [])[1]) || ''; })();
 window.OP = { sb, S, can, L, EN, $, $$, esc, num, money, egp, dt, dtt, opt, toast, fail, errMsg, formValues, nz, modal, confirmBox, busy,
   setTitle, fcard, pct, periodSelect, isoDay, monthStart, dateInput, hashParam, printHtml, reportHead, loadXLSX, normAr, normPhone,
-  toLatinDigits, matchGov, GOVS, govOptions, DICT, PATTERNS, loadClients, refreshBell, liveOn };
+  toLatinDigits, matchGov, GOVS, govOptions, DICT, PATTERNS, loadClients, refreshBell, liveOn,
+  pageSize, pageSizeSelect, bindPageSize, fetchAllRows };
 let crmReady = null;
 function loadCrm() {
   if (window.OperativeCRM) return Promise.resolve();

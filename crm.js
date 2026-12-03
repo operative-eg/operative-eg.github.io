@@ -251,7 +251,12 @@ async function tabLeads() {
       } catch (e) { fail(e); }
       LF.q = ''; $('#lfQ').value = '';
     }
-    const { data, error, count } = await leadsQuery(LEAD_COLS, true).order('created_at', { ascending: false }).range(LF.page * PAGE, LF.page * PAGE + PAGE - 1);
+    const size = OP.pageSize ? OP.pageSize('leads') : PAGE;
+    if (!size) LF.page = 0;
+    const from = LF.page * size;
+    let data, error, count;
+    if (size) ({ data, error, count } = await leadsQuery(LEAD_COLS, true).order('created_at', { ascending: false }).order('id').range(from, from + size - 1));
+    else { try { data = await OP.fetchAllRows(() => leadsQuery(LEAD_COLS).order('created_at', { ascending: false }).order('id')); count = data.length; } catch (e) { error = e; } }
     if (error) return fail(error);
     sel.clear(); bulk();
     $('#lfList').innerHTML = `<div class="table-wrap"><table class="t"><thead><tr>${C.me.manager ? '<th class="w1"><input type="checkbox" id="lfAll"></th>' : ''}
@@ -269,14 +274,16 @@ async function tabLeads() {
         <td>${stage(l.stage_id).kind === 'open' ? dueHtml(l.next_followup_at) : '<span class="muted">—</span>'}</td>
         <td class="hide-sm small muted">${ago(l.last_activity_at)}</td><td class="hide-sm small">${esc(l.source || '')}</td></tr>`).join('')
         || `<tr><td colspan="9" class="empty">${L('لا يوجد عملاء محتملون مطابقون.', 'No matching leads.')}</td></tr>`}</tbody></table></div>
-      <div class="pager"><span class="num">${count ? `${LF.page * PAGE + 1}–${Math.min((LF.page + 1) * PAGE, count)} ${L('من', 'of')} ${count}` : ''}</span>
-        <span><button class="btn sm" id="lfPrev" ${LF.page ? '' : 'disabled'}>${L('السابق', 'Previous')}</button>
-        <button class="btn sm" id="lfNext" ${(LF.page + 1) * PAGE < (count || 0) ? '' : 'disabled'}>${L('التالي', 'Next')}</button></span></div>`;
+      <div class="pager"><span class="num">${count ? `${from + 1}–${from + (data || []).length} ${L('من', 'of')} ${count}` : ''}</span>
+        <span class="pg-ctl">${count > PAGE && OP.pageSizeSelect ? OP.pageSizeSelect('lfSize', size) : ''}
+        ${size ? `<button class="btn sm" id="lfPrev" ${LF.page ? '' : 'disabled'}>${L('السابق', 'Previous')}</button>
+        <button class="btn sm" id="lfNext" ${from + size < (count || 0) ? '' : 'disabled'}>${L('التالي', 'Next')}</button>` : ''}</span></div>`;
     $$('#lfList tr.click').forEach(r => r.onclick = ev => { if (ev.target.closest('input')) return; openLead(r.dataset.id, load); });
     $$('.lfC', B).forEach(c => c.onchange = () => { c.checked ? sel.add(c.value) : sel.delete(c.value); bulk(); });
     if ($('#lfAll')) $('#lfAll').onchange = e => { $$('.lfC', B).forEach(c => { c.checked = e.target.checked; c.checked ? sel.add(c.value) : sel.delete(c.value); }); bulk(); };
-    $('#lfPrev').onclick = () => { LF.page--; load(); };
-    $('#lfNext').onclick = () => { LF.page++; load(); };
+    if ($('#lfPrev')) $('#lfPrev').onclick = () => { LF.page--; load(); };
+    if ($('#lfNext')) $('#lfNext').onclick = () => { LF.page++; load(); };
+    if (OP.bindPageSize) OP.bindPageSize('lfSize', 'leads', () => { LF.page = 0; load(); });
   };
   let timer;
   $('#lfQ').oninput = e => { clearTimeout(timer); timer = setTimeout(() => { LF.q = e.target.value.trim(); LF.page = 0; load(); }, 600); };
