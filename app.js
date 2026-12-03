@@ -783,7 +783,7 @@ async function viewDashboard() {
       <dl class="kv"><dt>التجهيز والتغليف</dt><dd>${egp(P.f)} / طلب</dd>
       <dt>المرتجع (أساسي)</dt><dd>${egp(P.r)}</dd>
       <dt>الشحن (أساسي)</dt><dd>${egp(P.s)}</dd>
-      ${P.wp ? `<dt>${L('الوزن الزيادة', 'Extra weight')}</dt><dd>${egp(P.wp)} ${L(`لكل كيلو بعد ${P.wk} كجم (أي جزء من كيلو = كيلو، على الشحن والمرتجع)`, `per kg above ${P.wk} kg (any part of a kg counts as one, on shipping and return)`)}</dd>` : ''}</dl>
+      ${P.wp ? `<dt>${L('الوزن الزيادة', 'Extra weight')}</dt><dd>${egp(P.wp)} ${L(`لكل كيلو بعد ${P.wk} كجم (أي جزء من كيلو = كيلو). رسم لوحده على الطلب المسلَّم والمرتجع`, `per kg above ${P.wk} kg (any part of a kg counts as one). A separate fee on delivered and returned orders`)}</dd>` : ''}</dl>
       <p class="hint" style="margin:10px 0 0">الطلب المسلَّم: الصافي = المبلغ المحصّل − (الشحن + التجهيز). الطلب المرتجع: الصافي = المبلغ المحصّل إن وُجد − (المرتجع + التجهيز).</p>
       ${P.rates.length ? `<div class="section-title">الأسعار حسب المحافظة</div>
         <div class="table-wrap"><table class="t"><thead><tr><th>المحافظة</th><th>الشحن</th><th>المرتجع</th></tr></thead><tbody>
@@ -817,7 +817,7 @@ const brandName = b => { const k = brandKey(b); if (!k) return ''; if (BRAND_NOR
 async function loadProfitData() {
   await loadAccounts();
   const [orders, lines, trialAll, inv] = await Promise.all([
-    fetchAllRows(() => sb.from('orders').select('id,client_id,brand,status,governorate,shipping_fee,fulfillment_fee,return_fee,closed_at')
+    fetchAllRows(() => sb.from('orders').select('id,client_id,brand,status,governorate,shipping_fee,fulfillment_fee,return_fee,weight_fee,closed_at')
       .in('status', ['delivered', 'returned']).not('closed_at', 'is', null).order('closed_at').order('id')),
     fetchAllRows(() => sb.from('qp_invoice_lines').select('order_id,total_fees').not('order_id', 'is', null).order('id')),
     sb.rpc('acc_trial', { p_from: null, p_to: null }),
@@ -833,7 +833,7 @@ async function loadProfitData() {
   orders.forEach(o => { const c = actual[o.id]; if (c == null || c <= 0) return; add(o.status + '|' + o.governorate, c); add(o.status, c); });
   const avg = k => acc[k] ? Math.round(acc[k][0] / acc[k][1]) : null;
   const rows = orders.map(o => {
-    const rev = +o.fulfillment_fee + (o.status === 'delivered' ? +o.shipping_fee : +o.return_fee);
+    const rev = +o.fulfillment_fee + +(o.weight_fee || 0) + (o.status === 'delivered' ? +o.shipping_fee : +o.return_fee);
     const has = actual[o.id] != null;
     const cost = has ? actual[o.id]
       : (avg(o.status + '|' + o.governorate) ?? avg(o.status) ?? (o.status === 'delivered' ? +o.shipping_fee : +o.return_fee));
@@ -1270,10 +1270,10 @@ const FIELD_LABELS = {
   city: ['المنطقة', 'Area'], address: ['العنوان', 'Address'], items: ['المحتوى', 'Contents'], pieces: ['عدد القطع', 'Pieces'], weight: ['الوزن (كجم)', 'Weight (kg)'],
   cod_amount: ['المطلوب تحصيله', 'COD amount'], allow_open: ['المعاينة', 'Inspection'], notes: ['الملاحظات', 'Notes'],
   status: ['الحالة', 'Status'], qp_tracking: ['رقم التتبع', 'Tracking no.'], qp_status: ['حالة الشحنة', 'Shipment status'],
-  shipping_fee: ['الشحن', 'Shipping'], fulfillment_fee: ['التجهيز', 'Fulfillment'], return_fee: ['المرتجع', 'Return fee'],
+  shipping_fee: ['الشحن', 'Shipping'], fulfillment_fee: ['التجهيز', 'Fulfillment'], return_fee: ['المرتجع', 'Return fee'], weight_fee: ['زيادة الوزن', 'Extra weight'],
   collected_amount: ['المحصّل', 'Collected'], settlement_id: ['التسوية', 'Settlement'],
 };
-const FIN_FIELDS = ['shipping_fee', 'fulfillment_fee', 'return_fee', 'collected_amount'];
+const FIN_FIELDS = ['shipping_fee', 'fulfillment_fee', 'return_fee', 'weight_fee', 'collected_amount'];
 const fieldLabel = k => (FIELD_LABELS[k] ? L(...FIELD_LABELS[k]) : k);
 function fmtField(k, v) {
   if (v === null || v === undefined || v === '') return '—';
@@ -1389,6 +1389,7 @@ async function openOrder(o, onDone) {
         <label class="f"><span>الشحن</span><input name="shipping_fee" type="number" step="0.01" value="${esc(o.shipping_fee)}" ${disF}></label>
         <label class="f"><span>التجهيز والتغليف</span><input name="fulfillment_fee" type="number" step="0.01" value="${esc(o.fulfillment_fee)}" ${disF}></label>
         <label class="f"><span>المرتجع</span><input name="return_fee" type="number" step="0.01" value="${esc(o.return_fee)}" ${disF}></label>
+        <label class="f"><span>${L('زيادة الوزن', 'Extra weight')}</span><input name="weight_fee" type="number" step="0.01" min="0" value="${esc(o.weight_fee ?? 0)}" ${disF}></label>
         <label class="f"><span>المبلغ المحصّل</span><input name="collected_amount" type="number" step="0.01" value="${esc(o.collected_amount)}" ${disF}></label>
       </div>
       ${F ? '<p class="hint span-all" style="margin:0">المبلغ المحصّل: للطلب المسلَّم إذا تُرك صفرًا = المطلوب تحصيله، وللمرتجع ما دفعه المستلم إن وُجد.</p>' : ''}` : ''}
@@ -1397,9 +1398,8 @@ async function openOrder(o, onDone) {
       <dl class="kv small"><dt>الحالة</dt><dd>${badge(o.status)}</dd>
         ${o.qp_tracking ? `<dt>رقم التتبع</dt><dd><span class="ltr">${esc(o.qp_tracking)}</span></dd>` : ''}
         ${o.qp_status ? `<dt>عند شركة الشحن</dt><dd>${esc(courierText(o.qp_status))}</dd>` : ''}
-        ${+o.weight ? `<dt>${L('الوزن', 'Weight')}</dt><dd><span class="num">${+o.weight}</span> ${L('كجم', 'kg')}${+o.weight_fee ? ` — ${L('زيادة وزن', 'extra weight')} ${egp(o.weight_fee)} <span class="muted small">${L('(داخلة في الشحن والمرتجع)', '(included in shipping and return)')}</span>` : ''}</dd>` : ''}
-        ${o.status === 'returned' ? `<dt>التكلفة (المرتجع + التجهيز)</dt><dd>${egp(+o.return_fee + +o.fulfillment_fee)}</dd>`
-          : `<dt>التكلفة (الشحن + التجهيز)</dt><dd>${egp(+o.shipping_fee + +o.fulfillment_fee)}</dd>`}
+        ${+o.weight ? `<dt>${L('الوزن', 'Weight')}</dt><dd><span class="num">${+o.weight}</span> ${L('كجم', 'kg')}${+o.weight_fee ? ` — ${L('زيادة وزن', 'extra weight')} ${egp(o.weight_fee)}` : ''}</dd>` : ''}
+        <dt>${o.status === 'returned' ? 'التكلفة (المرتجع' : 'التكلفة (الشحن'}${+o.weight_fee ? ' + الوزن' : ''} + التجهيز)</dt><dd>${egp(orderCost(o))}</dd>
         ${['delivered', 'returned'].includes(o.status) ? `<dt>المحصّل</dt><dd>${egp(o.collected_amount)}</dd>` : ''}
         ${['delivered', 'returned'].includes(o.status) ? `<dt>الصافي</dt><dd>${signed(o.net_amount)} ج</dd>` : ''}
         ${collHtml}${retHtml}
@@ -1433,7 +1433,7 @@ async function openOrder(o, onDone) {
         $('a', el).onclick = ev => { ev.preventDefault(); openSettlement(st, async () => { if ($('#sPanel')) await viewSettlements(); }); };
         // تسوية مدفوعة: الحالة والحسابات مقفولة (قاعدة البيانات بترفض أي تغيير فيهم)
         if (st.status === 'paid') {
-          $$('[name=status],[name=shipping_fee],[name=fulfillment_fee],[name=return_fee],[name=collected_amount],[name=weight]', m.el).forEach(i => i.disabled = true);
+          $$('[name=status],[name=shipping_fee],[name=fulfillment_fee],[name=return_fee],[name=weight_fee],[name=collected_amount],[name=weight]', m.el).forEach(i => i.disabled = true);
           const t = $('[name=shipping_fee]', m.el)?.closest('.grid.g4');
           if (t && !$('#oPaidLock', m.el)) t.insertAdjacentHTML('beforebegin', `<div class="alert small span-all" id="oPaidLock">${L(`الطلب ده في تسوية مدفوعة (رقم ${st.settlement_no}) — حالته وحساباته مقفولة.`, `This order is in a paid settlement (no. ${st.settlement_no}) — its status and accounts are locked.`)}</div>`);
         }
@@ -1488,7 +1488,7 @@ async function openOrder(o, onDone) {
       if (A && !isNew) Object.assign(rec, { status: f.status, qp_tracking: nz(f.qp_tracking), qp_status: nz(f.qp_status) });
     }
     if (F) Object.assign(rec, { collected_amount: num(f.collected_amount), shipping_fee: num(f.shipping_fee),
-      fulfillment_fee: num(f.fulfillment_fee), return_fee: num(f.return_fee) });
+      fulfillment_fee: num(f.fulfillment_fee), return_fee: num(f.return_fee), weight_fee: num(f.weight_fee) });
     if (isNew) rec.client_id = A ? f.client_id : S.profile.client_id;
     busy(save, async () => {
       const { data, error } = isNew
@@ -1565,7 +1565,8 @@ async function openRequest(id, done) {
       ${o ? `<div class="stmt-totals req-fin"><div><span class="muted small">${L('الحالة', 'Status')}</span><b>${badge(o.status)}</b></div>
         <div><span class="muted small">${L('المحصّل', 'Collected')}</span><b>${egp(o.collected_amount)}</b></div>
         <div><span class="muted small">${L('الشحن / المرتجع', 'Shipping / return')}</span><b><span class="ltr">${money(o.shipping_fee)} / ${money(o.return_fee)}</span></b></div>
-        <div><span class="muted small">${L('التجهيز', 'Fulfillment')}</span><b>${egp(o.fulfillment_fee)}</b></div></div>` : ''}
+        <div><span class="muted small">${L('التجهيز', 'Fulfillment')}</span><b>${egp(o.fulfillment_fee)}</b></div>
+        ${+o.weight_fee ? `<div><span class="muted small">${L('زيادة الوزن', 'Extra weight')}</span><b>${egp(o.weight_fee)}</b></div>` : ''}</div>` : ''}
       <div class="thread">${(msgs || []).map(x => `<div class="msg ${x.author_id === S.user.id ? 'me' : ''}">
           <div class="msg-h"><b>${esc(x.author_name || '')}</b> <span class="muted small num">${dtt(x.created_at)}</span>
             ${x.new_status ? ` ${reqBadge(x.new_status)}` : ''}</div>
@@ -2350,7 +2351,7 @@ async function openClient(c) {
     <div class="grid g3">
       <label class="f"><span>${L('الوزن المسموح (كجم)', 'Included weight (kg)')}</span><input name="weight_free_kg" type="number" step="0.01" min="0" dir="ltr" value="${esc(c.weight_free_kg ?? 0)}"></label>
       <label class="f"><span>${L('سعر الكيلو الزيادة', 'Price per extra kg')}</span><input name="extra_kg_price" type="number" step="0.01" min="0" dir="ltr" value="${esc(c.extra_kg_price ?? 0)}"></label>
-      <p class="hint" style="align-self:end">${L('بعد الوزن المسموح، كل كيلو أو جزء منه بيتضاف على الشحن والمرتجع. سعر صفر = مفيش زيادة وزن.', 'Above the included weight, each kg or part of one is added to shipping and return. Price 0 = no weight charge.')}</p>
+      <p class="hint" style="align-self:end">${L('بعد الوزن المسموح، كل كيلو أو جزء منه بيتحسب «زيادة وزن»: رسم لوحده على الطلب المسلَّم والمرتجع. سعر صفر = مفيش زيادة وزن.', 'Above the included weight, each kg or part of one is charged as a separate "extra weight" fee on delivered and returned orders. Price 0 = no weight charge.')}</p>
     </div>
     <p class="hint">الطلب المسلَّم: التكلفة = الشحن + التجهيز. الطلب المرتجع: التكلفة = المرتجع + التجهيز. الصافي للعميل = المبلغ المحصّل − التكلفة.</p>
     <div class="section-title">أسعار كل محافظة <span class="hint">— الخانة الفارغة تأخذ السعر الأساسي</span></div>
@@ -2551,13 +2552,16 @@ async function viewSettlements() {
   liveOn(['settlements'], load, { area: '#sPanel' });
 }
 
-const orderCost = o => o.status === 'returned' ? +o.return_fee + +o.fulfillment_fee : +o.shipping_fee + +o.fulfillment_fee;
-const feeRow = o => `<td class="num">${money(o.collected_amount)}</td>
+// رسوم الوزن الزيادة حقل لوحده (migration-028)، بتتحسب على المسلَّم والمرتجع
+const orderCost = o => (o.status === 'returned' ? +o.return_fee : +o.shipping_fee) + +(o.weight_fee || 0) + +o.fulfillment_fee;
+const hasWeightFee = list => (list || []).some(o => +o.weight_fee);
+const feeRow = (o, w) => `<td class="num">${money(o.collected_amount)}</td>
   <td class="num">${o.status === 'delivered' ? money(o.shipping_fee) : '—'}</td>
   <td class="num">${o.status === 'returned' ? money(o.return_fee) : '—'}</td>
+  ${w ? `<td class="num">${+o.weight_fee ? money(o.weight_fee) : '—'}</td>` : ''}
   <td class="num">${money(o.fulfillment_fee)}</td>
   <td class="num">${money(orderCost(o))}</td><td>${signed(o.net_amount)}</td>`;
-const feeHead = '<th>المحصّل</th><th>الشحن</th><th>المرتجع</th><th>التجهيز</th><th>التكلفة</th><th>الصافي</th>';
+const feeHead = w => `<th>المحصّل</th><th>الشحن</th><th>المرتجع</th>${w ? '<th>زيادة الوزن</th>' : ''}<th>التجهيز</th><th>التكلفة</th><th>الصافي</th>`;
 const trackCell = o => `<td class="num small">${o.qp_tracking ? `<span class="ltr">${esc(o.qp_tracking)}</span>` : '<span class="muted">—</span>'}</td>`;
 // نص البحث داخل جدول التسوية
 const orderSearchText = o => normAr([o.order_no, '#' + o.order_no, o.qp_tracking, o.customer_name, o.customer_phone, o.client_ref, o.brand].join(' '));
@@ -2659,11 +2663,11 @@ function newSettlement() {
       bindWait(); return;
     }
     const cmp = await qpCompareIds(rows.map(o => o.id));
-    const qb = qpBlock(rows, cmp);
+    const qb = qpBlock(rows, cmp), wf = hasWeightFee(rows);
     $('#nsBody', m.el).innerHTML = `${waitHtml}${qb.html}<div class="stmt-totals" id="nsTot"></div><div class="table-wrap" style="max-height:50vh;overflow:auto">
-      <table class="t"><thead><tr><th class="w1"><input type="checkbox" id="nsAll" checked></th><th>رقم</th><th>رقم التتبع</th><th>المستلم</th><th>الحالة</th><th>تاريخ الإقفال</th>${feeHead}${qpHead(cmp)}</tr></thead>
+      <table class="t"><thead><tr><th class="w1"><input type="checkbox" id="nsAll" checked></th><th>رقم</th><th>رقم التتبع</th><th>المستلم</th><th>الحالة</th><th>تاريخ الإقفال</th>${feeHead(wf)}${qpHead(cmp)}</tr></thead>
       <tbody>${rows.map(o => `<tr class="nsRow" data-s="${esc(orderSearchText(o))}"><td><input type="checkbox" class="nsSel" value="${o.id}" checked></td><td class="num">${orderLink(o)}</td>
-        ${trackCell(o)}<td>${esc(o.customer_name)}</td><td>${badge(o.status)}</td><td class="num small">${dt(o.closed_at)}</td>${feeRow(o)}${qpCell(o, cmp)}</tr>`).join('')}</tbody></table></div>`;
+        ${trackCell(o)}<td>${esc(o.customer_name)}</td><td>${badge(o.status)}</td><td class="num small">${dt(o.closed_at)}</td>${feeRow(o, wf)}${qpCell(o, cmp)}</tr>`).join('')}</tbody></table></div>`;
     if ($('#qpAdoptBtn', m.el)) $('#qpAdoptBtn', m.el).onclick = ev => busy(ev.currentTarget, async () => {
       const { error } = await sb.rpc('qp_adopt_amount', { p_order_ids: qb.diffIds });
       if (error) return fail(error);
@@ -2767,7 +2771,8 @@ async function exportSettlementXlsx(s, orders, client) {
     ...(s.status === 'paid' && s.payment_ref ? [['مرجع الدفع', s.payment_ref]] : []), [],
     ['عدد الطلبات', orders.length], ['منها تم التسليم', del.length], ['منها مرتجع', ret.length], [],
     ['إجمالي المحصّل', n(s.total_collected)],
-    ['رسوم الشحن', sum(del, o => o.shipping_fee)], ['رسوم المرتجعات', sum(ret, o => o.return_fee)], ['رسوم التجهيز والتغليف', sum(orders, o => o.fulfillment_fee)],
+    ['رسوم الشحن', sum(del, o => o.shipping_fee)], ['رسوم المرتجعات', sum(ret, o => o.return_fee)],
+    ...(hasWeightFee(orders) ? [['رسوم زيادة الوزن', sum(orders, o => o.weight_fee || 0)]] : []), ['رسوم التجهيز والتغليف', sum(orders, o => o.fulfillment_fee)],
     ['إجمالي التكلفة', n(s.total_fees)], ['الصافي المستحق لكم', n(s.net_amount)],
     ...(s.notes ? [[], ['ملاحظات', s.notes]] : []),
   ];
@@ -2777,16 +2782,17 @@ async function exportSettlementXlsx(s, orders, client) {
     ['اسم المستلم', o => o.customer_name], ['الهاتف', o => o.customer_phone || ''], ['المحافظة', o => o.governorate], ['المنطقة', o => o.city || ''],
     ['العنوان', o => o.address], ['المحتوى', o => o.items || ''], ['عدد القطع', o => o.pieces], ['الوزن (كجم)', o => o.weight == null ? '' : n(o.weight)], ['الحالة', o => STATUS[o.status]?.label || o.status],
     ['المطلوب تحصيله', o => n(o.cod_amount)], ['المحصّل', o => n(o.collected_amount)],
-    ['رسوم الشحن', o => o.status === 'delivered' ? n(o.shipping_fee) : 0], ['رسوم المرتجع', o => o.status === 'returned' ? n(o.return_fee) : 0],
+    ['رسوم الشحن', o => o.status === 'delivered' ? n(o.shipping_fee) : 0], ['رسوم المرتجع', o => o.status === 'returned' ? n(o.return_fee) : 0], ['رسوم زيادة الوزن', o => n(o.weight_fee || 0)],
     ['التجهيز والتغليف', o => n(o.fulfillment_fee)], ['إجمالي التكلفة', o => n(orderCost(o))], ['الصافي', o => n(o.net_amount)], ['ملاحظات', o => o.notes || ''],
   ];
   // عمود البراند يظهر بس لو فيه طلبات عليها براند (العميل اللي مالوش براندات ما يتلخبطش)
   if (!orders.some(o => o.brand)) cols.splice(cols.findIndex(c => c[0] === 'البراند'), 1);
+  if (!hasWeightFee(orders)) cols.splice(cols.findIndex(c => c[0] === 'رسوم زيادة الوزن'), 1);
   const rows = orders.map(o => cols.map(([, f]) => f(o)));
   const ws = XLSX.utils.aoa_to_sheet([cols.map(c => c[0]), ...rows]);
   // صف الإجمالي بمعادلات (بيفضل صح لو العميل رتّب الصفوف)
   const last = rows.length + 1, tot = last + 1;
-  const sumCols = ['المطلوب تحصيله', 'المحصّل', 'رسوم الشحن', 'رسوم المرتجع', 'التجهيز والتغليف', 'إجمالي التكلفة', 'الصافي'];
+  const sumCols = ['المطلوب تحصيله', 'المحصّل', 'رسوم الشحن', 'رسوم المرتجع', 'رسوم زيادة الوزن', 'التجهيز والتغليف', 'إجمالي التكلفة', 'الصافي'];
   XLSX.utils.sheet_add_aoa(ws, [['الإجمالي']], { origin: `A${tot}` });
   cols.forEach(([h], i) => {
     if (!sumCols.includes(h)) return;
@@ -2813,7 +2819,7 @@ async function openSettlement(s, reload, q = '') {
   catch (err) { return fail(err); }
   const client = S.clients.find(c => c.id === s.client_id) || {};
   const cmp = S.isAdmin ? await qpCompareIds((orders || []).map(o => o.id)) : null;
-  const qb = qpBlock(orders || [], cmp);
+  const qb = qpBlock(orders || [], cmp), wf = hasWeightFee(orders);
   const head = `<div class="stmt-head"><div><div class="logo">Operative</div><div class="muted small">كشف تسوية حساب</div></div>
       <dl class="kv small"><dt>رقم التسوية</dt><dd>${s.settlement_no}</dd><dt>العميل</dt><dd>${esc(client.name || '')}</dd>
       <dt>التاريخ</dt><dd>${dt(s.created_at)}</dd><dt>الحالة</dt><dd>${s.status === 'paid' ? `مدفوعة ${dt(s.paid_at)}${s.payment_ref ? ' — ' + esc(s.payment_ref) : ''}` : 'غير مدفوعة'}</dd></dl></div>
@@ -2821,10 +2827,10 @@ async function openSettlement(s, reload, q = '') {
       <div><span class="muted small">إجمالي المحصّل</span><b>${egp(s.total_collected)}</b></div>
       <div><span class="muted small">إجمالي التكلفة</span><b>${egp(s.total_fees)}</b></div>
       <div><span class="muted small">الصافي للعميل</span><b>${egp(s.net_amount)}</b></div></div>`;
-  const table = `<table class="t"><thead><tr><th>رقم</th><th>رقم التتبع</th><th>المستلم</th><th>المحافظة</th><th>الحالة</th>${feeHead}${qpHead(cmp)}</tr></thead>
+  const table = `<table class="t"><thead><tr><th>رقم</th><th>رقم التتبع</th><th>المستلم</th><th>المحافظة</th><th>الحالة</th>${feeHead(wf)}${qpHead(cmp)}</tr></thead>
     <tbody>${(orders || []).map(o => `<tr class="stRow" data-s="${esc(orderSearchText(o))}"><td class="num"><a href="#" class="olink" data-oid="${o.id}">${orderNo(o)}</a>${o.client_ref ? ` <span class="muted small">(${esc(o.client_ref)})</span>` : ''}</td>
-      ${trackCell(o)}<td>${esc(o.customer_name)}</td><td>${esc(o.governorate)}</td><td>${badge(o.status)}</td>${feeRow(o)}${qpCell(o, cmp)}</tr>`).join('')}</tbody>
-    <tfoot><tr><td colspan="5">الإجمالي</td><td class="num">${money(s.total_collected)}</td><td colspan="4"></td><td>${signed(s.net_amount)}</td>${cmp ? '<td class="qpcol"></td>' : ''}</tr></tfoot></table>
+      ${trackCell(o)}<td>${esc(o.customer_name)}</td><td>${esc(o.governorate)}</td><td>${badge(o.status)}</td>${feeRow(o, wf)}${qpCell(o, cmp)}</tr>`).join('')}</tbody>
+    <tfoot><tr><td colspan="5">الإجمالي</td><td class="num">${money(s.total_collected)}</td><td colspan="${wf ? 5 : 4}"></td><td>${signed(s.net_amount)}</td>${cmp ? '<td class="qpcol"></td>' : ''}</tr></tfoot></table>
     ${s.notes ? `<p class="small"><b>ملاحظات:</b> ${esc(s.notes)}</p>` : ''}`;
   const E = S.isAdmin && can('settlements_edit');
   const m = modal({ title: `تسوية رقم ${s.settlement_no}`, wide: true,
