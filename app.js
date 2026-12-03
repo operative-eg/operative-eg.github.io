@@ -1317,7 +1317,7 @@ function renderEvents(list) {
 }
 
 // نافذة الطلب مفتوحة وحد تاني عدّل نفس الطلب: تنبيه جوه النافذة بدل ما الحفظ يكتب فوق تعديله من غير ما يعرف
-const LIVE_ORDER_KEYS = [...Object.keys(FIELD_LABELS), 'kind', 'collection_confirmed_at', 'return_received_at', 'return_condition', 'return_handover_id'];
+const LIVE_ORDER_KEYS = [...Object.keys(FIELD_LABELS), 'kind', 'collection_confirmed_at', 'return_received_at', 'return_condition', 'return_handover_id', 'return_kind'];
 async function orderLiveCheck(sig, o, m, onDone) {
   if (sig.topic !== 'orders' || (sig.clients && !sig.clients.includes(o.client_id)) || $('#oLive', m.el)) return;
   const { data: x, error } = await sb.from('orders').select('*').eq('id', o.id).maybeSingle();
@@ -1351,7 +1351,7 @@ async function openOrder(o, onDone) {
   const shipped = !isNew && !!o.qp_tracking;
   const reqC = shipped ? '' : 'required';
   const after = () => { if (onDone) onDone(); else if ($('#oPanel')) loadOrders(); };
-  const isRet = !isNew && (o.status === 'returned' || (o.kind && o.kind !== 'normal' && o.status === 'delivered'));
+  const isRet = !isNew && (o.status === 'returned' || (o.kind && o.kind !== 'normal' && o.status === 'delivered') || !!o.return_kind);
   const canConfirm = A && (can('settlements_edit') || can('orders_finance'));
   // حالة التحصيل والمرتجع (من migration-021)
   const collHtml = o.status !== 'delivered' || o.kind === 'return_pickup' ? '' : o.collection_confirmed_at
@@ -1359,7 +1359,8 @@ async function openOrder(o, onDone) {
         <div class="muted small">${esc(o.collection_confirmed_by_name || '')} · <span class="num">${dtt(o.collection_confirmed_at)}</span></div></dd>`
     : `<dt>${L('التحصيل', 'Collection')}</dt><dd><span class="badge b-amber">${L('لسه ما اتأكدش', 'Not confirmed yet')}</span></dd>`;
   const retHtml = !isRet ? '' : o.return_received_at
-    ? `<dt>${L('المرتجع', 'Return')}</dt><dd>${L('وصل عندنا', 'Arrived')} ${condBadge(o.return_condition)}${o.return_notes ? `<div class="small">${esc(o.return_notes)}</div>` : ''}
+    ? `<dt>${L('المرتجع', 'Return')}</dt><dd>${L('وصل عندنا', 'Arrived')} ${retKindBadge(o.return_kind)} ${condBadge(o.return_condition)}
+        ${o.return_kind ? `<div class="small">${L('اللي رجع', 'Came back')}: ${esc(o.return_items || '')}</div>` : ''}${o.return_notes ? `<div class="small">${esc(o.return_notes)}</div>` : ''}
         <div class="muted small">${esc(A ? o.return_received_by_name || '' : L('فريق Operative', 'Operative team'))} · <span class="num">${dtt(o.return_received_at)}</span></div>
         ${o.return_handover_id ? `<div class="small">${L('اتسلّم للعميل — كشف رقم', 'Handed to client — sheet no.')} <a href="#" class="olink" id="oHo">${o.return_handover_id}</a></div>` : ''}</dd>`
     : `<dt>${L('المرتجع', 'Return')}</dt><dd><span class="badge b-amber">${L('لسه ما وصلش عندنا', 'Not arrived yet')}</span></dd>`;
@@ -1421,6 +1422,7 @@ async function openOrder(o, onDone) {
     ${!isNew && o.qp_tracking ? `<button class="btn" id="oWb">${L('طباعة البوليصة', 'Print waybill')}</button>` : ''}
     ${!isNew && o.status === 'delivered' && (!o.kind || o.kind === 'normal') && (!A || can('orders_edit')) ? `<button class="btn" id="oRetReq">${L('طلب استرجاع / استبدال', 'Return / exchange request')}</button>` : ''}
     ${isRet && !o.return_received_at && can('returns') ? `<button class="btn" id="oRecv">${L('استلام المرتجع', 'Receive return')}</button>` : ''}
+    ${!isNew && A && o.status === 'delivered' && (!o.kind || o.kind === 'normal') && !o.return_received_at && can('returns') ? `<button class="btn" id="oRecvDel">${L('رجع منه حاجة (استبدال / جزئي)', 'Something came back (exchange / partial)')}</button>` : ''}
     ${!isNew && o.status === 'delivered' && !o.collection_confirmed_at && !o.settlement_id && canConfirm && o.kind !== 'return_pickup' ? `<button class="btn" id="oColl">${L('تأكيد التحصيل', 'Confirm collection')}</button>` : ''}
     ${!isNew && !A && o.status === 'new' ? '<button class="btn danger" id="oCancel">إلغاء الطلب</button>' : ''}
     ${!isNew && A && can('orders_delete') && !o.settlement_id ? '<button class="btn danger" id="oDelete">حذف</button>' : ''}`;
@@ -1467,6 +1469,7 @@ async function openOrder(o, onDone) {
     if ($('#oWb', m.el)) $('#oWb', m.el).onclick = e => busy(e.currentTarget, () => printWaybills([o.id]));
     if ($('#oRetReq', m.el)) $('#oRetReq', m.el).onclick = () => returnRequestDialog(o, () => { m.close(); after(); });
     if ($('#oRecv', m.el)) $('#oRecv', m.el).onclick = () => receiveDialog([o], () => { m.close(); after(); });
+    if ($('#oRecvDel', m.el)) $('#oRecvDel', m.el).onclick = () => receiveOnDelivered(o, () => { m.close(); after(); });
     if ($('#oColl', m.el)) $('#oColl', m.el).onclick = () => confirmCollectionDialog([o.id], () => { m.close(); after(); });
     if (A) {
       const loadReqs = () => loadOrderRequests(o, $('#oReqs', m.el));
@@ -1758,6 +1761,7 @@ const KIND_AR = s => /^استبدال/.test(s || '') ? 'استبدال' : 'اس�
 function notifText(n) {
   if (n.kind && n.kind.startsWith('crm_')) return crmNotifText(n);
   const no = n.order_no ? `#${n.order_no}` : '';
+  if (n.kind === 'return_unexpected') return L(`${n.actor_name} استلم مرتجع من الطلب ${no} وهو «تم التسليم»: ${n.snippet || ''}`, `${n.actor_name} received a return on delivered order ${no}: ${n.snippet || ''}`);
   if (n.kind === 'return_request') return L(`طلب ${KIND_AR(n.snippet)} جديد ${no} من ${n.actor_name} — محتاج يتبلّغ لشركة الشحن`, `New return/exchange request ${no} from ${n.actor_name} — report it to the courier`);
   if (n.kind === 'ship_update') return L(`إفادة جديدة من شركة الشحن على الطلب ${no} — في متابعة الشحن`, `New courier update on order ${no} — in shipping follow-up`);
   if (n.kind === 'ship_chase') return L(`الطلب ${no} عدّى ميعاد انتظار شركة الشحن — محتاج متابعة («مع مندوب؟»)`, `Order ${no} passed its courier wait time — needs a follow-up`);
@@ -1789,7 +1793,7 @@ async function openNotifications() {
           — ${esc(r.created_by_name || '')} <span class="muted small num">${dtt(r.created_at)}</span><div class="small">${esc(r.body.slice(0, 160))}</div></a>`; }).join('')
         || `<p class="muted small">${L('لا توجد طلبات مفتوحة.', 'No open requests.')}</p>`}</div>` : ''}
     <div class="section-title">${L('آخر الإشعارات', 'Latest notifications')}</div>
-    <div class="req-list">${(list || []).map(n => `<a href="#" class="req-item ${n.read_at ? '' : 'unread'}" data-id="${n.request_id || ''}" data-lead="${n.lead_id || ''}" data-crm="${/^crm_/.test(n.kind || '') ? n.kind : ''}" data-order="${['qp_conflict', 'return_request'].includes(n.kind) ? n.order_id || '' : ''}" data-ship="${/^ship_/.test(n.kind || '') ? SHIP_TAB[n.new_status] || 'queue' : ''}" data-q="${esc((n.snippet || '').split(' — ')[0])}" data-nid="${n.id}">
+    <div class="req-list">${(list || []).map(n => `<a href="#" class="req-item ${n.read_at ? '' : 'unread'}" data-id="${n.request_id || ''}" data-lead="${n.lead_id || ''}" data-crm="${/^crm_/.test(n.kind || '') ? n.kind : ''}" data-order="${['qp_conflict', 'return_request', 'return_unexpected'].includes(n.kind) ? n.order_id || '' : ''}" data-ship="${/^ship_/.test(n.kind || '') ? SHIP_TAB[n.new_status] || 'queue' : ''}" data-q="${esc((n.snippet || '').split(' — ')[0])}" data-nid="${n.id}">
         ${esc(notifText(n))} <span class="muted small num">${dtt(n.created_at)}</span>
         ${n.snippet ? `<div class="small muted">${esc(n.snippet)}</div>` : ''}</a>`).join('')
       || `<p class="muted small">${L('لا توجد إشعارات.', 'No notifications.')}</p>`}</div>`,
@@ -3767,9 +3771,12 @@ const RET_COND = { ok: ['سليم', 'OK', 'green'], missing: ['ناقص', 'Missi
 const condBadge = c => { const x = RET_COND[c]; return x ? `<span class="badge b-${x[2]}">${esc(L(x[0], x[1]))}</span>` : ''; };
 const KIND = { return_pickup: ['استرجاع', 'Return pickup', 'orange'], exchange: ['استبدال', 'Exchange', 'indigo'] };
 const kindBadge = k => KIND[k] ? `<span class="badge b-${KIND[k][2]}">${esc(L(KIND[k][0], KIND[k][1]))}</span>` : '';
+// مرتجع من أوردر «تم التسليم» (migration-031): استبدال اتبعت كأوردر عادي، تسليم جزئي، أو العميل رجّع بعد الاستلام
+const RET_KIND = { exchange: ['استبدال — رجع القديم', 'Exchange — old item back', 'indigo'], partial: ['تسليم جزئي', 'Partial delivery', 'amber'], after_delivery: ['رجّع بعد الاستلام', 'Returned after delivery', 'orange'] };
+const retKindBadge = k => RET_KIND[k] ? `<span class="badge b-${RET_KIND[k][2]}">${esc(L(RET_KIND[k][0], RET_KIND[k][1]))}</span>` : '';
 const COLL_SRC = { courier: ['شركة الشحن', 'Courier'], own_courier: ['مندوب خاص', 'Own courier'], client_direct: ['العميل مباشرة', 'Client directly'], other: ['أخرى', 'Other'] };
 // المرتجع: مرتجع عادي، أو استرجاع/استبدال المندوب جاب فيه الحاجة من العميل
-const returnsQuery = (sel = '*') => sb.from('orders').select(sel).or('status.eq.returned,and(kind.neq.normal,status.eq.delivered)');
+const returnsQuery = (sel = '*') => sb.from('orders').select(sel).or('status.eq.returned,and(kind.neq.normal,status.eq.delivered),return_kind.not.is.null');
 // رقم من الماسح: «QP23481549» أو «23481549» أو «#1234»
 const scanVal = v => toLatinDigits(v).trim().replace(/^qp/i, '').replace(/^#/, '').replace(/\s+/g, '');
 const RF = { client: '', from: '', to: '' };
@@ -3803,7 +3810,7 @@ async function returnsPending() {
   });
   const days = d => d ? Math.floor((Date.now() - new Date(d)) / 864e5) : '';
   B.innerHTML = `<div class="panel"><div class="panel-b">
-      <div class="scanbox"><input id="rScan" class="grow" autocomplete="off" placeholder="${L('امسح باركود البوليصة أو اكتب رقم التتبع / رقم الطلب ثم Enter', 'Scan the waybill barcode or type the tracking / order no., then Enter')}">
+      <div class="scanbox"><input id="rScan" class="grow" autocomplete="off" placeholder="${L('امسح باركود البوليصة أو اكتب رقم التتبع / رقم الطلب / موبايل العميل ثم Enter', 'Scan the waybill barcode or type the tracking / order no. / customer mobile, then Enter')}">
         <span class="muted small">${L(`${rows.length} مرتجع لسه ما اتأكدش استلامه`, `${rows.length} return(s) not confirmed yet`)}</span></div>
       <div id="rBulk"></div></div>
     <div class="table-wrap"><table class="t"><thead><tr><th class="w1"><input type="checkbox" id="rAll"></th><th>رقم</th>
@@ -3840,15 +3847,21 @@ async function returnsPending() {
     const v = scanVal(scan.value); scan.value = ''; if (!v) return;
     const hit = rows.find(o => o.qp_tracking === v || String(o.order_no) === v);
     if (hit) return receiveDialog([hit], () => { returnsPending(); });
+    // رقم موبايل (المرتجع من غير بوليصة): الأوردرات المتسلّمة للرقم ده
+    if (/^(\+?20|0)?1[0125]\d{8}$/.test(v)) return phoneReturnPick(v.slice(-10));
     // مش في القائمة: نشوف ليه
-    const { data } = await sb.from('orders').select('order_no, status, kind, return_received_at, return_handover_id, client_id')
+    const { data } = await sb.from('orders').select('*')
       .or(`qp_tracking.eq.${v}${/^\d{1,9}$/.test(v) ? `,order_no.eq.${v}` : ''}`).limit(1);
     const o = data && data[0];
-    playBeep(false);
-    toast(!o ? L(`مفيش طلب بالرقم ${v}`, `No order with ${v}`)
-      : o.return_received_at ? L(`الطلب #${o.order_no} اتأكد استلامه قبل كده`, `Order #${o.order_no} was already received`)
-      : RF.client && o.client_id !== RF.client ? L(`الطلب #${o.order_no} لعميل تاني — شيل فلتر العميل`, `Order #${o.order_no} belongs to another client`)
-      : L(`الطلب #${o.order_no} مش مرتجع (حالته: ${tr(STATUS[o.status]?.label || o.status)})`, `Order #${o.order_no} is not a return (${tr(STATUS[o.status]?.label || o.status)})`), 'err');
+    const err = msg => { playBeep(false); toast(msg, 'err'); };
+    if (!o) return err(L(`مفيش طلب بالرقم ${v}`, `No order with ${v}`));
+    if (o.return_received_at) return err(L(`الطلب #${o.order_no} اتأكد استلامه قبل كده`, `Order #${o.order_no} was already received`));
+    if (RF.client && o.client_id !== RF.client) return err(L(`الطلب #${o.order_no} لعميل تاني — شيل فلتر العميل`, `Order #${o.order_no} belongs to another client`));
+    // أوردر عادي «تم التسليم» ورجع منه حاجة (استبدال اتنسى يتكتب / تسليم جزئي)
+    if (o.status === 'delivered' && (!o.kind || o.kind === 'normal')) return receiveOnDelivered(o, returnsPending);
+    // مرتجع أو استرجاع/استبدال مش ظاهر في القائمة (داخل تسوية أو خارج الفترة): يتستلم عادي
+    if (o.status === 'returned' || (o.kind !== 'normal' && o.status === 'delivered')) return receiveDialog([o], returnsPending);
+    err(L(`الطلب #${o.order_no} مش مرتجع (حالته: ${tr(STATUS[o.status]?.label || o.status)})`, `Order #${o.order_no} is not a return (${tr(STATUS[o.status]?.label || o.status)})`));
   };
 }
 
@@ -3897,6 +3910,79 @@ function playBeep(ok = true) {
     o.frequency.value = ok ? 880 : 220; g.gain.value = 0.12; o.connect(g); g.connect(ctx.destination);
     o.start(); o.stop(ctx.currentTime + (ok ? 0.12 : 0.35));
   } catch (e) { }
+}
+
+// مرتجع من أوردر «تم التسليم» (migration-031): النوع + اللي رجع + حالته. الأوردر يفضل «تم التسليم» وحساباته زي ما هي.
+function deliveredReturnDialog(o, done) {
+  const short = +o.cod_amount > 0 && +o.collected_amount < +o.cod_amount;   // اتحصّل أقل من المطلوب ← غالبًا جزئي
+  const m = modal({ title: `${L('مرتجع من طلب متسلّم — الطلب', 'Return on a delivered order — order')} ${orderNo(o)}`, body: `
+    <div class="alert info small">${L('الطلب ده حالته «تم التسليم» عند شركة الشحن. لو رجع منه حاجة (استبدال اتبعت كأوردر عادي، أو العميل استلم جزء ورجّع الباقي) سجّلها هنا، وبعدها هتدخل «وصلت عندنا» وكشف التسليم للعميل. حالة الطلب وحساباته مش هتتغيّر.',
+      'This order is "delivered" at the courier. If something came back (an exchange sent as a normal order, or a partial delivery) record it here; it then goes to "At our warehouse" and the handover sheet. The order status and accounts do not change.')}</div>
+    <dl class="kv small"><dt>العميل</dt><dd>${esc(clientName(o.client_id))}${o.brand ? ' — ' + esc(o.brand) : ''}</dd>
+      <dt>المستلم</dt><dd>${esc(o.customer_name)} <span class="ltr muted">${esc(o.customer_phone || '')}</span></dd>
+      <dt>المحتوى</dt><dd>${esc(o.items || '—')} ${o.pieces > 1 ? `(${o.pieces} ${L('قطع', 'pcs')})` : ''}</dd>
+      <dt>${L('التحصيل', 'Collection')}</dt><dd><span class="num">${money(o.collected_amount)}</span> ${L('من', 'of')} <span class="num">${money(o.cod_amount)}</span> ${L('ج', 'EGP')}
+        ${short ? `<span class="badge b-amber">${L('اتحصّل أقل من المطلوب', 'Collected less than due')}</span>` : ''}</dd>
+      <dt>${L('اتسلّم', 'Delivered')}</dt><dd class="num">${dt(o.closed_at)}</dd></dl>
+    <div class="f"><span>${L('اللي رجع ده إيه؟ *', 'What is this? *')}</span><div class="cond-btns" id="drKind">
+      ${Object.entries(RET_KIND).map(([k, x]) => `<button type="button" class="btn ${k === (short ? 'partial' : '') ? 'primary' : ''}" data-k="${k}">${esc(L(x[0], x[1]))}</button>`).join('')}</div></div>
+    <label class="f"><span>${L('إيه اللي رجع بالظبط؟ *', 'What exactly came back? *')}</span><input id="drItems" placeholder="${L('مثال: جاكت أسود مقاس L — قطعة واحدة', 'e.g. black jacket size L — one piece')}"></label>
+    <div class="f"><span>${L('حالته *', 'Condition *')}</span><div class="cond-btns" id="drCond">
+      ${Object.entries(RET_COND).map(([k, x]) => `<button type="button" class="btn ${k === 'ok' ? 'primary' : ''}" data-c="${k}">${esc(L(x[0], x[1]))}</button>`).join('')}</div></div>
+    <label class="f" id="drNotesL" style="display:none"><span>${L('اكتب الناقص أو المشكلة *', 'Describe what is missing or wrong *')}</span><textarea id="drNotes" rows="2"></textarea></label>`,
+    footer: `<button class="btn primary" id="drSave">${L('تأكيد الاستلام', 'Confirm receipt')}</button>` });
+  let kind = short ? 'partial' : null, cond = 'ok';
+  $$('[data-k]', m.el).forEach(b => b.onclick = () => { kind = b.dataset.k; $$('[data-k]', m.el).forEach(x => x.classList.toggle('primary', x === b)); $('#drItems', m.el).focus(); });
+  $$('[data-c]', m.el).forEach(b => b.onclick = () => {
+    cond = b.dataset.c; $$('[data-c]', m.el).forEach(x => x.classList.toggle('primary', x === b));
+    $('#drNotesL', m.el).style.display = cond === 'ok' ? 'none' : ''; if (cond !== 'ok') $('#drNotes', m.el).focus();
+  });
+  $('#drSave', m.el).onclick = e => {
+    const items = $('#drItems', m.el).value.trim(), notes = $('#drNotes', m.el).value.trim();
+    if (!kind) return toast(L('اختار اللي رجع ده إيه (استبدال / جزئي / رجّع بعد الاستلام)', 'Choose what this is'), 'err');
+    if (!items) return toast(L('اكتب إيه اللي رجع', 'Write what came back'), 'err');
+    if (cond !== 'ok' && !notes) return toast(L('اكتب الناقص أو المشكلة', 'Describe what is missing or wrong'), 'err');
+    busy(e.currentTarget, async () => {
+      const { error } = await sb.rpc('returns_receive_delivered', { p_id: o.id, p_kind: kind, p_items: items, p_condition: cond, p_notes: notes || null });
+      if (error) { playBeep(false); return fail(error); }
+      playBeep(true); toast(L('تم استلام المرتجع — هتلاقيه في «وصلت عندنا»', 'Return received — see "At our warehouse"'), 'ok'); m.close(); done && done();
+    });
+  };
+  setTimeout(() => $('#drItems', m.el).focus(), 40);
+}
+
+// قبل ما نسجّل على أوردر متسلّم: لو عليه طلب استرجاع/استبدال مفتوح، المرتجع يتستلم على الطلب ده (ما يتستلمش مرتين)
+async function receiveOnDelivered(o, done) {
+  const { data: kids, error } = await sb.from('orders').select('*').eq('parent_order_id', o.id).neq('kind', 'normal').neq('status', 'cancelled')
+    .is('return_received_at', null).order('created_at', { ascending: false }).limit(1);
+  if (error) return fail(error);
+  const k = kids && kids[0];
+  if (!k) return deliveredReturnDialog(o, done);
+  const kl = L(KIND[k.kind][0], KIND[k.kind][1]);
+  if (k.status === 'delivered' || k.status === 'returned') {
+    toast(L(`الطلب ${orderNo(o)} عليه طلب ${kl} ${orderNo(k)} — هيتستلم عليه`, `Order ${orderNo(o)} has a ${kl} request ${orderNo(k)} — receiving on it`), 'ok');
+    return receiveDialog([k], done);
+  }
+  playBeep(false);
+  toast(L(`الطلب ${orderNo(o)} عليه طلب ${kl} ${orderNo(k)} حالته لسه «${tr(STATUS[k.status]?.label || k.status)}» — موظف الطلبات يحدّث حالته لـ«تم التسليم» وبعدين استلمه عليه`,
+    `Order ${orderNo(o)} has a ${kl} request ${orderNo(k)} still "${tr(STATUS[k.status]?.label || k.status)}" — update it to delivered, then receive it`), 'err');
+}
+
+// مرتجع من غير بوليصة: البحث برقم الموبايل ← الأوردرات المتسلّمة للرقم ده (آخر 60 يوم)
+async function phoneReturnPick(p10) {   // آخر 10 أرقام (من غير 0 / +20)
+  const phone = '0' + p10, since = new Date(Date.now() - 60 * 864e5).toISOString();
+  const { data, error } = await sb.from('orders').select('*').eq('status', 'delivered').is('return_received_at', null).gte('closed_at', since)
+    .or(`customer_phone.like.*${p10},customer_phone2.like.*${p10}`).order('closed_at', { ascending: false }).limit(20);
+  if (error) return fail(error);
+  if (!data.length) { playBeep(false); return toast(L(`مفيش طلب متسلّم للرقم ${phone} في آخر 60 يوم`, `No delivered order for ${phone} in the last 60 days`), 'err'); }
+  const m = modal({ title: L(`طلبات متسلّمة للرقم ${phone}`, `Delivered orders for ${phone}`), body: `<div class="table-wrap"><table class="t"><thead><tr><th>رقم</th><th>العميل</th><th>المحتوى</th><th>${L('اتسلّم', 'Delivered')}</th><th class="w1"></th></tr></thead><tbody>
+    ${data.map(o => `<tr><td class="num">${orderNo(o)} ${kindBadge(o.kind)}</td><td>${esc(clientName(o.client_id))}</td><td class="small">${esc(o.items || '')}</td><td class="num small">${dt(o.closed_at)}</td>
+      <td><button class="btn sm" data-id="${o.id}">${L('ده', 'This one')}</button></td></tr>`).join('')}</tbody></table></div>` });
+  $$('[data-id]', m.el).forEach(b => b.onclick = () => {
+    const o = data.find(x => x.id === b.dataset.id); m.close();
+    if (!o.kind || o.kind === 'normal') receiveOnDelivered(o, () => { if ($('#rBody')) returnsPending(); });
+    else receiveDialog([o], () => { if ($('#rBody')) returnsPending(); });
+  });
 }
 
 // نافذة الاستلام: سليم بضغطة، أو ناقص / تالف / مشكلة مع ملاحظة
@@ -3952,7 +4038,7 @@ async function returnsReceived() {
       <th class="hide-sm">${L('استلمه', 'Received by')}</th></tr></thead><tbody>
     ${rows.map(o => `<tr><td><input type="checkbox" class="rSel" value="${o.id}"></td>
       <td class="num">${orderLink(o)} ${kindBadge(o.kind)}${o.brand || o.client_ref ? `<div class="muted small">${esc([o.brand, o.client_ref].filter(Boolean).join(' · '))}</div>` : ''}</td>
-      <td>${esc(o.customer_name)}<div class="muted small">${esc(o.items || '')}</div></td><td class="hide-sm small"><span class="ltr">${esc(o.qp_tracking || '')}</span></td>
+      <td>${esc(o.customer_name)}<div class="muted small">${o.return_kind ? `${retKindBadge(o.return_kind)} ${esc(o.return_items || '')}` : esc(o.items || '')}</div></td><td class="hide-sm small"><span class="ltr">${esc(o.qp_tracking || '')}</span></td>
       <td>${condBadge(o.return_condition)}${o.return_notes ? `<div class="small">${esc(o.return_notes)}</div>` : ''}</td>
       <td class="hide-sm small">${esc(o.return_received_by_name || '')}<div class="muted num">${dtt(o.return_received_at)}</div></td></tr>`).join('')
       || `<tr><td colspan="6" class="empty">${L('مفيش مرتجعات عندنا للعميل ده', 'No returns for this client')}</td></tr>`}</tbody></table></div></div>`;
@@ -4038,7 +4124,7 @@ function handoverSheet(h, orders, copies = [L('نسخة العميل', 'Client c
     <table class="t"><thead><tr><th>#</th><th>${L('رقم الطلب', 'Order no.')}</th>${BR ? '<th>البراند</th>' : ''}<th>${L('رقم الطلب لديكم', 'Your ref')}</th><th>رقم التتبع</th>
       <th>المستلم</th><th>المحتوى</th><th>${L('الحالة', 'Condition')}</th></tr></thead><tbody>
       ${orders.map((o, i) => `<tr><td class="num">${i + 1}</td><td class="num">${copy ? orderNo(o) : orderLink(o)}</td>${BR ? `<td>${esc(o.brand || '')}</td>` : ''}<td class="num">${esc(o.client_ref || '')}</td>
-        <td class="num"><span class="ltr">${esc(o.qp_tracking || '')}</span></td><td>${esc(o.customer_name)}</td><td>${esc(o.items || '')}${o.pieces > 1 ? ` (${o.pieces})` : ''}</td>
+        <td class="num"><span class="ltr">${esc(o.qp_tracking || '')}</span></td><td>${esc(o.customer_name)}</td><td>${o.return_kind ? `${esc(L(RET_KIND[o.return_kind][0], RET_KIND[o.return_kind][1]))}: ${esc(o.return_items || '')}` : `${esc(o.items || '')}${o.pieces > 1 ? ` (${o.pieces})` : ''}`}</td>
         <td>${esc(L(...(RET_COND[o.return_condition] || ['', '']).slice(0, 2)))}${o.return_notes ? ` — ${esc(o.return_notes)}` : ''}</td></tr>`).join('')}</tbody></table>
     ${h.notes ? `<p class="small"><b>ملاحظات:</b> ${esc(h.notes)}</p>` : ''}
     <p class="small">${L('أقرّ أنا الموقّع أدناه باستلام المرتجعات الموضحة في هذا الكشف بالحالة المذكورة قرين كل منها.', 'I, the undersigned, confirm receipt of the returns listed on this sheet in the condition stated for each.')}</p>
