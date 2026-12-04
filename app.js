@@ -3784,14 +3784,14 @@ const RF = { client: '', from: '', to: '' };
 async function viewReturns() {
   setTitle('المرتجعات');
   let tab = (location.hash.match(/^#\/returns\/(\w+)/) || [])[1] || 'pending';
-  const TABS = [['pending', L('لسه ما وصلتش', 'Not arrived yet')], ['received', L('وصلت عندنا', 'At our warehouse')], ['handovers', L('كشوف التسليم للعملاء', 'Handover sheets')]];
+  const TABS = [['pending', L('لسه ما وصلتش', 'Not arrived yet')], ['expected', L('متوقع يرجع', 'Expected back')], ['received', L('وصلت عندنا', 'At our warehouse')], ['handovers', L('كشوف التسليم للعملاء', 'Handover sheets')]];
   if (!TABS.some(t => t[0] === tab)) tab = 'pending';
   $('#view').innerHTML = `<div class="tabs">${TABS.map(([k, l]) => `<a href="#/returns/${k}" class="${k === tab ? 'active' : ''}">${l}</a>`).join('')}</div>
     <div class="toolbar">${clientSelect('rClient', 'كل العملاء', RF.client)}${tab === 'pending' ? rangePicker('rRange', RF.from, RF.to, ['7d', '30d', 'month', 'last', 'all']) : ''}</div>
     <div id="rBody"><div class="empty">جارٍ التحميل...</div></div>`;
   $('#rClient').onchange = e => { RF.client = e.target.value; load(); };
   if ($('#rRange')) bindRange('rRange', (f, t) => { RF.from = f; RF.to = t; load(); });
-  const load = () => ({ pending: returnsPending, received: returnsReceived, handovers: returnsHandovers })[tab]().catch(fail);
+  const load = () => ({ pending: returnsPending, expected: returnsExpected, received: returnsReceived, handovers: returnsHandovers })[tab]().catch(fail);
   await load();
   liveOn(['orders', 'returns_handovers'], load, { area: '#rBody' });
 }
@@ -3865,6 +3865,85 @@ async function returnsPending() {
   };
 }
 
+// ---------- متوقع يرجع (migration-032) ----------
+// أوردرات «تم التسليم» بس المندوب كتب في ملاحظة التسليم إن فيه استبدال / مرتجع
+const RX = { days: 60, dismissed: false };
+async function returnsExpected() {
+  const B = $('#rBody');
+  const { data, error } = await sb.rpc('returns_expected', { p_days: RX.days || null, p_dismissed: RX.dismissed });
+  if (error) throw error;
+  const rows = (data || []).filter(o => !RF.client || o.client_id === RF.client);
+  const days = d => Math.floor((Date.now() - new Date(d)) / 864e5);
+  const guess = o => /بدال|بديل/.test(o.expect_note || '') ? 'exchange' : o.short ? 'partial' : null;
+  const canR = can('returns');
+  B.innerHTML = `<div class="panel"><div class="panel-b">
+      <div class="alert info small">${L('أوردرات حالتها «تم التسليم» بس المندوب كتب في ملاحظة التسليم إن فيه استبدال أو مرتجع. تابعها لحد ما المرتجع يوصل (امسحه في «لسه ما وصلتش» أو اضغط «وصل»)، أو اقفلها «مش هيرجع حاجة». في الاستبدال المرتجع غالبًا راجع ببوليصة «الأصلي غالبًا».',
+        'Orders marked delivered where the courier noted an exchange or a return. Follow them until the item arrives (scan it or press "Arrived"), or close them as "nothing coming back". For exchanges the item usually comes back on the "likely original" waybill.')}</div>
+      <div class="toolbar"><select id="rxDays">${[[30, L('آخر 30 يوم', 'Last 30 days')], [60, L('آخر 60 يوم', 'Last 60 days')], [0, L('الكل', 'All')]].map(([v, l]) => `<option value="${v}" ${+RX.days === v ? 'selected' : ''}>${l}</option>`).join('')}</select>
+        <label class="chk"><input type="checkbox" id="rxDis" ${RX.dismissed ? 'checked' : ''}> ${L('اللي اتقفلت «مش هيرجع حاجة»', 'Closed as "nothing coming back"')}</label>
+        <span class="muted small">${L(`${rows.length} أوردر`, `${rows.length} order(s)`)}</span></div>
+      <div id="rBulk"></div></div>
+    <div class="table-wrap"><table class="t"><thead><tr>${canR && !RX.dismissed ? '<th class="w1"><input type="checkbox" id="rAll"></th>' : ''}<th>رقم</th>
+      <th class="hide-sm">العميل</th><th>المستلم</th><th>${L('ملاحظة المندوب', 'Courier note')}</th><th>${L('الأصلي غالبًا', 'Likely original')}</th>
+      <th>${L('اتسلّم', 'Delivered')}</th><th class="w1"></th></tr></thead><tbody>
+    ${rows.map(o => `<tr>${canR && !RX.dismissed ? `<td><input type="checkbox" class="rSel" value="${o.id}"></td>` : ''}
+      <td class="num">${orderLink(o)}${o.brand || o.client_ref ? `<div class="muted small">${esc([o.brand, o.client_ref].filter(Boolean).join(' · '))}</div>` : ''}<div class="muted small ltr">${esc(o.qp_tracking || '')}</div></td>
+      <td class="hide-sm">${esc(clientName(o.client_id))}</td>
+      <td>${esc(o.customer_name)}<div class="muted small ltr">${esc(o.customer_phone || '')}</div></td>
+      <td class="small">${esc(o.expect_note || '')}${o.short ? ` <span class="badge b-amber">${L('اتحصّل أقل', 'Collected less')}</span>` : ''}
+        ${o.dismissed ? `<div class="muted">${L('اتقفلت', 'Closed')}: ${esc(o.dismissed.note)} — ${esc(o.dismissed.by_name || '')} · <span class="num">${dt(o.dismissed.at)}</span></div>` : ''}</td>
+      <td class="num small">${o.sibling ? `<a href="#" class="olink" data-sib="${o.sibling.id}">#${o.sibling.order_no}</a><div class="muted ltr">${esc(o.sibling.qp_tracking || '')}</div>` : '—'}</td>
+      <td class="num small">${dt(o.closed_at)}<div class="${days(o.closed_at) > 7 ? 'neg' : 'muted'}">${L(`من ${days(o.closed_at)} يوم`, `${days(o.closed_at)}d ago`)}</div></td>
+      <td>${!canR ? '' : RX.dismissed ? `<button class="btn sm" data-un="${o.id}">${L('رجّعها للقائمة', 'Reopen')}</button>`
+        : `<button class="btn sm primary" data-arr="${o.id}">${L('وصل', 'Arrived')}</button>`}</td></tr>`).join('')
+      || `<tr><td colspan="8" class="empty">${RX.dismissed ? L('مفيش أوردرات اتقفلت', 'Nothing closed') : L('مفيش أوردرات متوقع يرجع منها حاجة', 'Nothing expected back')}</td></tr>`}</tbody></table></div></div>`;
+  bindOrderLinks(B, id => rows.find(x => x.id === id), returnsExpected);
+  $('#rxDays').onchange = e => { RX.days = +e.target.value; returnsExpected().catch(fail); };
+  $('#rxDis').onchange = e => { RX.dismissed = e.target.checked; returnsExpected().catch(fail); };
+  $$('[data-sib]', B).forEach(a => a.onclick = async ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    const { data: s } = await sb.from('orders').select('*').eq('id', a.dataset.sib).maybeSingle();
+    if (s) openOrder(s, returnsExpected);
+  });
+  // «وصل»: لو فيه أوردر أصلي محتمل، نختار من أوردرات العميل ده؛ غير كده على الأوردر نفسه
+  $$('[data-arr]', B).forEach(b => b.onclick = () => {
+    const o = rows.find(x => x.id === b.dataset.arr);
+    const p10 = (o.customer_phone || '').replace(/\D/g, '').slice(-10);
+    if (o.sibling && p10.length === 10) return phoneReturnPick(p10, returnsExpected, guess(o));
+    receiveOnDelivered(o, returnsExpected, guess(o));
+  });
+  $$('[data-un]', B).forEach(b => b.onclick = async e => {
+    const { error: e2 } = await sb.rpc('returns_expect_undismiss', { p_ids: [b.dataset.un] });
+    if (e2) return fail(e2);
+    toast(L('رجعت للقائمة', 'Reopened'), 'ok'); returnsExpected().catch(fail);
+  });
+  if (!canR || RX.dismissed) return;
+  const bulk = () => {
+    const ids = $$('.rSel:checked', B).map(c => c.value);
+    $('#rBulk').innerHTML = ids.length ? `<div class="bulkbar"><b>${L(`تم تحديد ${ids.length}`, `${ids.length} selected`)}</b>
+      <button class="btn sm" id="rxClose">${L('مش هيرجع حاجة…', 'Nothing coming back…')}</button></div>` : '';
+    if (ids.length) $('#rxClose').onclick = () => expectDismissDialog(ids, returnsExpected);
+  };
+  $$('.rSel', B).forEach(c => c.onchange = bulk);
+  $('#rAll').onchange = e => { $$('.rSel', B).forEach(c => c.checked = e.target.checked); bulk(); };
+}
+
+function expectDismissDialog(ids, done) {
+  const m = modal({ title: L(`مش هيرجع حاجة — ${ids.length} أوردر`, `Nothing coming back — ${ids.length} order(s)`), body: `
+    <label class="f"><span>${L('ليه؟ *', 'Why? *')}</span><input id="rxNote" placeholder="${L('مثال: رجع قبل السيستم واتسلّم للبراند / العميل احتفظ بيه / اتأكدنا من شركة الشحن', 'e.g. came back before the system / the customer kept it / confirmed with the courier')}"></label>`,
+    footer: `<button class="btn primary" id="rxOk">${L('تأكيد', 'Confirm')}</button>` });
+  $('#rxOk', m.el).onclick = e => {
+    const note = $('#rxNote', m.el).value.trim();
+    if (!note) return toast(L('اكتب السبب', 'Write the reason'), 'err');
+    busy(e.currentTarget, async () => {
+      const { data, error } = await sb.rpc('returns_expect_dismiss', { p_ids: ids, p_note: note });
+      if (error) return fail(error);
+      toast(L(`اتقفل ${data}`, `${data} closed`), 'ok'); m.close(); done && done();
+    });
+  };
+  setTimeout(() => $('#rxNote', m.el).focus(), 40);
+}
+
 // ---------- طلب استرجاع / استبدال (بند 12) ----------
 function returnRequestDialog(o, done) {
   const m = modal({ title: `${L('طلب استرجاع / استبدال — الطلب', 'Return / exchange request — order')} ${orderNo(o)}`, body: `<form id="rqF" class="grid g2">
@@ -3913,8 +3992,9 @@ function playBeep(ok = true) {
 }
 
 // مرتجع من أوردر «تم التسليم» (migration-031): النوع + اللي رجع + حالته. الأوردر يفضل «تم التسليم» وحساباته زي ما هي.
-function deliveredReturnDialog(o, done) {
+function deliveredReturnDialog(o, done, kind0) {
   const short = +o.cod_amount > 0 && +o.collected_amount < +o.cod_amount;   // اتحصّل أقل من المطلوب ← غالبًا جزئي
+  const k0 = kind0 || (short ? 'partial' : null);
   const m = modal({ title: `${L('مرتجع من طلب متسلّم — الطلب', 'Return on a delivered order — order')} ${orderNo(o)}`, body: `
     <div class="alert info small">${L('الطلب ده حالته «تم التسليم» عند شركة الشحن. لو رجع منه حاجة (استبدال اتبعت كأوردر عادي، أو العميل استلم جزء ورجّع الباقي) سجّلها هنا، وبعدها هتدخل «وصلت عندنا» وكشف التسليم للعميل. حالة الطلب وحساباته مش هتتغيّر.',
       'This order is "delivered" at the courier. If something came back (an exchange sent as a normal order, or a partial delivery) record it here; it then goes to "At our warehouse" and the handover sheet. The order status and accounts do not change.')}</div>
@@ -3925,13 +4005,13 @@ function deliveredReturnDialog(o, done) {
         ${short ? `<span class="badge b-amber">${L('اتحصّل أقل من المطلوب', 'Collected less than due')}</span>` : ''}</dd>
       <dt>${L('اتسلّم', 'Delivered')}</dt><dd class="num">${dt(o.closed_at)}</dd></dl>
     <div class="f"><span>${L('اللي رجع ده إيه؟ *', 'What is this? *')}</span><div class="cond-btns" id="drKind">
-      ${Object.entries(RET_KIND).map(([k, x]) => `<button type="button" class="btn ${k === (short ? 'partial' : '') ? 'primary' : ''}" data-k="${k}">${esc(L(x[0], x[1]))}</button>`).join('')}</div></div>
+      ${Object.entries(RET_KIND).map(([k, x]) => `<button type="button" class="btn ${k === k0 ? 'primary' : ''}" data-k="${k}">${esc(L(x[0], x[1]))}</button>`).join('')}</div></div>
     <label class="f"><span>${L('إيه اللي رجع بالظبط؟ *', 'What exactly came back? *')}</span><input id="drItems" placeholder="${L('مثال: جاكت أسود مقاس L — قطعة واحدة', 'e.g. black jacket size L — one piece')}"></label>
     <div class="f"><span>${L('حالته *', 'Condition *')}</span><div class="cond-btns" id="drCond">
       ${Object.entries(RET_COND).map(([k, x]) => `<button type="button" class="btn ${k === 'ok' ? 'primary' : ''}" data-c="${k}">${esc(L(x[0], x[1]))}</button>`).join('')}</div></div>
     <label class="f" id="drNotesL" style="display:none"><span>${L('اكتب الناقص أو المشكلة *', 'Describe what is missing or wrong *')}</span><textarea id="drNotes" rows="2"></textarea></label>`,
     footer: `<button class="btn primary" id="drSave">${L('تأكيد الاستلام', 'Confirm receipt')}</button>` });
-  let kind = short ? 'partial' : null, cond = 'ok';
+  let kind = k0, cond = 'ok';
   $$('[data-k]', m.el).forEach(b => b.onclick = () => { kind = b.dataset.k; $$('[data-k]', m.el).forEach(x => x.classList.toggle('primary', x === b)); $('#drItems', m.el).focus(); });
   $$('[data-c]', m.el).forEach(b => b.onclick = () => {
     cond = b.dataset.c; $$('[data-c]', m.el).forEach(x => x.classList.toggle('primary', x === b));
@@ -3952,12 +4032,12 @@ function deliveredReturnDialog(o, done) {
 }
 
 // قبل ما نسجّل على أوردر متسلّم: لو عليه طلب استرجاع/استبدال مفتوح، المرتجع يتستلم على الطلب ده (ما يتستلمش مرتين)
-async function receiveOnDelivered(o, done) {
+async function receiveOnDelivered(o, done, kind0) {
   const { data: kids, error } = await sb.from('orders').select('*').eq('parent_order_id', o.id).neq('kind', 'normal').neq('status', 'cancelled')
     .is('return_received_at', null).order('created_at', { ascending: false }).limit(1);
   if (error) return fail(error);
   const k = kids && kids[0];
-  if (!k) return deliveredReturnDialog(o, done);
+  if (!k) return deliveredReturnDialog(o, done, kind0);
   const kl = L(KIND[k.kind][0], KIND[k.kind][1]);
   if (k.status === 'delivered' || k.status === 'returned') {
     toast(L(`الطلب ${orderNo(o)} عليه طلب ${kl} ${orderNo(k)} — هيتستلم عليه`, `Order ${orderNo(o)} has a ${kl} request ${orderNo(k)} — receiving on it`), 'ok');
@@ -3969,19 +4049,21 @@ async function receiveOnDelivered(o, done) {
 }
 
 // مرتجع من غير بوليصة: البحث برقم الموبايل ← الأوردرات المتسلّمة للرقم ده (آخر 60 يوم)
-async function phoneReturnPick(p10) {   // آخر 10 أرقام (من غير 0 / +20)
+async function phoneReturnPick(p10, done, kind0) {   // آخر 10 أرقام (من غير 0 / +20)
   const phone = '0' + p10, since = new Date(Date.now() - 60 * 864e5).toISOString();
   const { data, error } = await sb.from('orders').select('*').eq('status', 'delivered').is('return_received_at', null).gte('closed_at', since)
     .or(`customer_phone.like.*${p10},customer_phone2.like.*${p10}`).order('closed_at', { ascending: false }).limit(20);
   if (error) return fail(error);
   if (!data.length) { playBeep(false); return toast(L(`مفيش طلب متسلّم للرقم ${phone} في آخر 60 يوم`, `No delivered order for ${phone} in the last 60 days`), 'err'); }
-  const m = modal({ title: L(`طلبات متسلّمة للرقم ${phone}`, `Delivered orders for ${phone}`), body: `<div class="table-wrap"><table class="t"><thead><tr><th>رقم</th><th>العميل</th><th>المحتوى</th><th>${L('اتسلّم', 'Delivered')}</th><th class="w1"></th></tr></thead><tbody>
-    ${data.map(o => `<tr><td class="num">${orderNo(o)} ${kindBadge(o.kind)}</td><td>${esc(clientName(o.client_id))}</td><td class="small">${esc(o.items || '')}</td><td class="num small">${dt(o.closed_at)}</td>
+  const m = modal({ title: L(`طلبات متسلّمة للرقم ${phone}`, `Delivered orders for ${phone}`), body: `<div class="table-wrap"><table class="t"><thead><tr><th>رقم</th><th>العميل</th><th>المحتوى</th><th class="hide-sm">${L('ملاحظة المندوب', 'Courier note')}</th><th>${L('اتسلّم', 'Delivered')}</th><th class="w1"></th></tr></thead><tbody>
+    ${data.map(o => `<tr><td class="num">${orderNo(o)} ${kindBadge(o.kind)}<div class="muted small ltr">${esc(o.qp_tracking || '')}</div></td><td>${esc(clientName(o.client_id))}</td><td class="small">${esc(o.items || '')}</td>
+      <td class="small hide-sm">${esc((o.qp_status || '').replace(/^[^—]*—\s*/, ''))}</td><td class="num small">${dt(o.closed_at)}</td>
       <td><button class="btn sm" data-id="${o.id}">${L('ده', 'This one')}</button></td></tr>`).join('')}</tbody></table></div>` });
   $$('[data-id]', m.el).forEach(b => b.onclick = () => {
     const o = data.find(x => x.id === b.dataset.id); m.close();
-    if (!o.kind || o.kind === 'normal') receiveOnDelivered(o, () => { if ($('#rBody')) returnsPending(); });
-    else receiveDialog([o], () => { if ($('#rBody')) returnsPending(); });
+    const after = done || (() => { if ($('#rBody')) returnsPending(); });
+    if (!o.kind || o.kind === 'normal') receiveOnDelivered(o, after, kind0);
+    else receiveDialog([o], after);
   });
 }
 
